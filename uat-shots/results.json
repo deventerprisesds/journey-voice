@@ -1,0 +1,73 @@
+{
+  "results": [
+    {
+      "name": "P2 /tasks?view=kanban renders without the error screen",
+      "pass": false,
+      "detail": "errors so far 3"
+    },
+    {
+      "name": "P3 deep link opens the task without the error screen",
+      "pass": false,
+      "detail": "new errors 3"
+    },
+    {
+      "name": "P4 crash details captured",
+      "pass": true,
+      "detail": "6 error(s), 2 distinct"
+    },
+    {
+      "name": "No console/page errors during the run",
+      "pass": false,
+      "detail": "Error: Minified React error #130; visit https://reactjs.org/docs/error-decoder.html?invariant=130&args[]=undefined&args[]= for the full message or use the non-minified dev environment for full errors and additional helpful warnings.\n    at If (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:49412)\n    at h (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:38:7892)\n    at x (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:38:9269)\n    at w (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:38:11347)\n    at lr (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:1475)\n    at LE (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:45767)\n    at OE (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:39790)\n    at hL (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:39718)\n    at pm (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:39570)\n    at ay (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:35934) | Error: Minified React error #130; visit https://reactjs.org/docs/error-decoder.html?invariant=130&args[]=undefined&args[]= for the full message or use the non-minified dev environment for full errors and additional helpful warnings.\n    at If (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:49412)\n    at h (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:38:7892)\n    at x (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:38:9269)\n    at w (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:38:11347)\n    at lr (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:1475)\n    at LE (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:45767)\n    at OE (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:39790)\n    at hL (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:39718)\n    at pm (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:39570)\n    at ay (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:35934) | ErrorBoundary caught an error: Error: Minified React error #130; visit https://reactjs.org/docs/error-decoder.html?invariant=130&args[]=undefined&args[]= for the full message or use the non-minified dev environment for full errors and additional helpful warnings.\n    at If (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:49412)\n    at h (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:38:7892)\n    at x (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:38:9269)\n    at w (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:38:11347)\n    at lr (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:1475)\n    at LE (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:45767)\n    at OE (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:39790)\n    at hL (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:39718)\n    at pm (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:39570)\n    at ay (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:35934) {componentStack: \n    at Gq (https://journey-voice.lovable.app/asse….lovable.app/assets/index-Dyn1MTt4.js:971:156250)} | Error: Minified React error #130; visit https://reactjs.org/docs/error-decoder.html?invariant=130&args[]=undefined&args[]= for the full message or use the non-minified dev environment for full errors and additional helpful warnings.\n    at If (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:49412)\n    at h (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:38:7892)\n    at x (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:38:9269)\n    at w (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:38:11347)\n    at lr (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:1475)\n    at LE (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:45767)\n    at OE (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:39790)\n    at hL (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:39718)\n    at pm (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:39570)\n    at ay (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:35934) | Error: Minified React error #130; visit https://reactjs.org/docs/error-decoder.html?invariant=130&args[]=undefined&args[]= for the full message or use the non-minified dev environment for full errors and additional helpful warnings.\n    at If (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:49412)\n    at h (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:38:7892)\n    at x (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:38:9269)\n    at w (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:38:11347)\n    at lr (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:1475)\n    at LE (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:45767)\n    at OE (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:39790)\n    at hL (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:39718)\n    at pm (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:39570)\n    at ay (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:35934) | ErrorBoundary caught an error: Error: Minified React error #130; visit https://reactjs.org/docs/error-decoder.html?invariant=130&args[]=undefined&args[]= for the full message or use the non-minified dev environment for full errors and additional helpful warnings.\n    at If (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:49412)\n    at h (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:38:7892)\n    at x (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:38:9269)\n    at w (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:38:11347)\n    at lr (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:1475)\n    at LE (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:45767)\n    at OE (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:39790)\n    at hL (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:39718)\n    at pm (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:39570)\n    at ay (https://journey-voice.lovable.app/assets/index-Dyn1MTt4.js:40:35934) {componentStack: \n    at Gq (https://journey-voice.lovable.app/asse….lovable.app/assets/index-Dyn1MTt4.js:971:156250)}"
+    },
+    {
+      "name": "No failed/4xx/5xx requests during the run",
+      "pass": false,
+      "detail": "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log | net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log | net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log | net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log | net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log | net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log | net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log | net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log | net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log | net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log | net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log | net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log | net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log | net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/activity_log | net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log | net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log | net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log | net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/activity_log | net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/activity_log | net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log"
+    }
+  ],
+  "failedRequests": [
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/activity_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/activity_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/activity_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/activity_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/activity_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/activity_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/activity_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/activity_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/activity_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/activity_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/error_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/activity_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/activity_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/activity_log",
+    "net::ERR_ABORTED https://wwxgajrtmslzklnyplah.supabase.co/rest/v1/activity_log"
+  ]
+}
