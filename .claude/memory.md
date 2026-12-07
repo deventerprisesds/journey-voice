@@ -1,5 +1,5 @@
 # Project Memory — journey-voice
-Last updated: 2026-11-28
+Last updated: 2026-12-07
 
 > **MOVE THE DATE ABOVE IN THE SAME COMMIT THAT APPENDS A SECTION.** It read `2026-09-21` while
 > this file already carried sections dated 2026-10-08 and 2026-10-12 — three weeks of the header
@@ -896,3 +896,7 @@ reintroduce an employment start date into the JOB design — owner ruled it moot
 
 ## Hardening 2026-11-20 — an enum column is a contract every writer must meet
 A free-form model field (priority) was written straight into a Postgres enum. Five writers did this independently (execute-tool x4, twilio, MCP, two web screens). Guard: normalise at the producer AND at each writer through the one shared helper; test P-1..P-10 pins it.
+
+## New phone: which app gets which alarm (2026-12-07, measured)
+- Task-start / meeting full-screen alarms are journey-native pushes and go ONLY to the TaskOS registration (`push_subscriptions.endpoint = fcm:<userId>`, one row per user, overwritten when TaskOS registers). They skip every `fcm:app:huddle:*` token. Deadline reminders are the exception (also sent to Huddle, #146).
+- To tell if a phone change took: compare `updated_at` on the `fcm:<userId>` row (TaskOS) vs the `fcm:app:huddle:*` rows (Huddle). On 2026-12-07 the TaskOS row was stuck at 2026-11-17 while Huddle rows were fresh.
