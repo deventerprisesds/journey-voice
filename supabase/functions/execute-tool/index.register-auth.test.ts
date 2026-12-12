@@ -52,8 +52,12 @@ test('register_push_token: another user\'s JWT, the anon key, no bearer -> 401, 
   }
 });
 
-test('the gate is scoped to register_push_token: other tools are not newly refused', async () => {
+// INVERTED 2026-12-12 (AC-21 of docs/qc-evidence/AC-execute-tool-caller-auth.md). This test used to
+// assert the OPPOSITE ("the gate is scoped to register_push_token: other tools are not newly refused",
+// expecting non-401 for the anon key). That was the open hole: every other tool ran for anyone with the
+// URL. Every tool now needs a server key or the user's own login; see index.caller-auth.test.ts.
+test('every tool, not only register_push_token, refuses the anon key (supersedes the old scoping test)', async () => {
   setDb({ tasks: [] });
   const r = await call({ toolName: 'no_such_tool_for_probe', userId: X, args: {} }, bearer(ANON_KEY));
-  assert.notEqual(r.status, 401);
+  assert.equal(r.status, 401);
 });
