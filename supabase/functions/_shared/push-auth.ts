@@ -78,3 +78,79 @@ export async function mintCaller(req: Request, client: Client, userId: unknown, 
 export async function callerIsUser(req: Request, client: Client, userId: unknown): Promise<boolean> {
   return (await mintCaller(req, client, userId, "")) === "owner_jwt";
 }
+
+// ─────────────────────────────────────────────────────────────────────────────────────────────────
+// execute-tool caller gate (2026-12-12, docs/qc-evidence/AC-execute-tool-caller-auth.md).
+// WHY: execute-tool is verify_jwt=false, takes `userId` from the body and runs a service-role client,
+//      so anyone with the URL could act as any user (send email, place calls, delete tasks). Every POST
+//      must now prove a SERVER key for this project, or the signed-in user's own token for exactly
+//      `userId`. `mintCaller` above is deliberately unchanged, so send-push-notification keeps its
+//      byte-equal-service-role-only behaviour (AC-22); this function is opt-in for execute-tool.
+// ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+export type ToolCallerKind = "service_key" | "owner_jwt";
+export type ToolRefusal = "no_credential" | "malformed_auth" | "not_a_key_or_user" | "jwt_user_mismatch" | "verify_error";
+export type ToolCaller = { ok: true; kind: ToolCallerKind } | { ok: false; reason: ToolRefusal };
+
+/**
+ * The server keys this project accepts: the legacy `SUPABASE_SERVICE_ROLE_KEY` plus every value of
+ * `SUPABASE_SECRET_KEYS` (a JSON object of name -> sb_secret_ key that Supabase adds for the new keys;
+ * "Migrating to publishable and secret API keys", step 4). Empty and non-string values are dropped,
+ * so an unset env never makes "" a valid key. Unparseable JSON contributes nothing (fail closed).
+ */
+export function serverKeys(serviceKey: string | undefined, secretKeysJson: string | undefined): string[] {
+  const out: string[] = [];
+  if (typeof serviceKey === "string" && serviceKey.trim()) out.push(serviceKey.trim());
+  if (secretKeysJson && secretKeysJson.trim()) {
+    try {
+      const parsed = JSON.parse(secretKeysJson);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        for (const v of Object.values(parsed)) if (typeof v === "string" && v.trim()) out.push(v.trim());
+      }
+    } catch { /* not JSON: no new keys */ }
+  }
+  return out;
+}
+
+async function isServerKey(candidate: string, keys: string[]): Promise<boolean> {
+  if (!candidate) return false;
+  let hit = false;
+  // Compare against every key (no early exit) so timing does not say which key, or whether any, matched.
+  for (const k of keys) if (await constantTimeEqual(candidate, k)) hit = true;
+  return hit;
+}
+
+/**
+ * Who is calling execute-tool, on whose behalf:
+ *  - "service_key": the Authorization bearer OR the `apikey` header is one of this project's server keys
+ *    (huddle-proxy, hybrid-assistant-api, the phone bridges send the legacy key as Bearer; Supabase's new
+ *    sb_secret_ keys belong on `apikey`). The server has already chosen the user.
+ *  - "owner_jwt": the bearer is an access token that auth.getUser() resolves to exactly `userId`.
+ *  - refused otherwise: no credential, an unparseable Authorization header, the anon/publishable key,
+ *    another user's token, a forged or expired token, or getUser failing (fail closed).
+ * Only HEADERS are read. Never the body, the query string or any other header name.
+ */
+export async function toolCaller(
+  req: Request,
+  client: Client,
+  userId: unknown,
+  keys: string[],
+): Promise<ToolCaller> {
+  const rawAuth = (req.headers.get("authorization") ?? "").trim();
+  const tok = bearerToken(req);
+  const apikey = (req.headers.get("apikey") ?? "").trim();
+
+  if (tok && await isServerKey(tok, keys)) return { ok: true, kind: "service_key" };
+  if (apikey && await isServerKey(apikey, keys)) return { ok: true, kind: "service_key" };
+
+  if (!tok) return { ok: false, reason: rawAuth ? "malformed_auth" : "no_credential" };
+  if (typeof userId !== "string" || !userId || !client?.auth?.getUser) return { ok: false, reason: "not_a_key_or_user" };
+  try {
+    const { data, error } = await client.auth.getUser(tok);
+    const id = data?.user?.id;
+    if (error || typeof id !== "string" || !id) return { ok: false, reason: "not_a_key_or_user" };
+    return id === userId ? { ok: true, kind: "owner_jwt" } : { ok: false, reason: "jwt_user_mismatch" };
+  } catch {
+    return { ok: false, reason: "verify_error" };
+  }
+}

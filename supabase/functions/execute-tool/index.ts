@@ -7,7 +7,7 @@ import { CATEGORY_KEYS, normalizeCategory, recognizeCategory } from "../_shared/
 import { normalizePriority, recognizePriority } from "../_shared/task-priority.ts";
 import { getTopicGroupsManual, WINDOW_RANGES, CATEGORY_WINDOW_MAPPING } from "../_shared/call-context-builder.ts";
 import { resolveConfig, validateTaskWindow, activeCaveats } from "../_shared/scheduling-defaults.ts";
-import { mintCaller } from "../_shared/push-auth.ts";
+import { mintCaller, serverKeys, toolCaller } from "../_shared/push-auth.ts";
 import { runDedup, finalizeDedup, undoDedupSkips, type DedupLogEntry } from "../_shared/task-dedup.ts";
 import { updateCalendarEvent, deleteCalendarEvent, makeSupabaseCalendarEditDeps } from "../_shared/calendar-edit.ts";
 import { rebuildSchedule, makeRebuildDeps } from "../_shared/rebuild-schedule.ts";
@@ -3399,7 +3399,7 @@ serve(async (req) => {
     const body: ExecuteToolRequest = await req.json();
     const { toolName, args, userId, context } = body;
 
-    if (!toolName || !userId) {
+    if (!toolName || !userId || typeof toolName !== 'string' || typeof userId !== 'string') {
       return new Response(JSON.stringify({ 
         success: false, 
         error: 'toolName and userId are required' 
@@ -3408,6 +3408,27 @@ serve(async (req) => {
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       });
     }
+
+    // EVERY tool call needs a caller that proves itself (2026-12-12, AC-execute-tool-caller-auth.md).
+    // This function is verify_jwt=false and runs a service-role client on the body's `userId`, so
+    // before this gate anyone with the URL could send email, call, or delete tasks as any user.
+    // Accepted: one of this project's server keys (legacy service_role, or an sb_secret_ key from
+    // SUPABASE_SECRET_KEYS) as Bearer or apikey; or the signed-in user's own token for exactly userId.
+    // Refused: no credential, the anon/publishable key, another user's token, a bad token -> 401.
+    const caller = await toolCaller(
+      req,
+      supabase,
+      userId,
+      serverKeys(SUPABASE_SERVICE_KEY, Deno.env.get('SUPABASE_SECRET_KEYS')),
+    );
+    if (!caller.ok) {
+      console.warn(`[EXECUTE-TOOL] refused ${toolName}: ${caller.reason}`);
+      return new Response(JSON.stringify({ success: false, error: 'unauthorized' }), {
+        status: 401,
+        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+      });
+    }
+    console.log(`[EXECUTE-TOOL] ${toolName} allowed: ${caller.kind}`);
 
     // Device registration is the one tool here that hands a user's alarm pushes to a device, so it
     // needs a caller that proves itself (owner-approved Option A, 2026-10-27): the service-role key
