@@ -6,6 +6,15 @@ the technical findings) and `.claude/accuracy-log.md` (wrong-first-answers).
 
 ---
 
+## ACT:execute-tool-caller-auth — close the open execute-tool hole (2026-12-12)
+- **Ask:** owner, 2026-12-12, "Go with all is your recommendations" — one of which was "fix the open `execute-tool` hole now, as a separate fix", found while designing the EDS MCP hub (Claude/ChatGPT connector reaching journey + Nexus + Huddle).
+- **The hole:** `execute-tool` is `verify_jwt=false`, takes `userId` from the body, runs a service-role client. Anyone with the URL could run any tool (send email, call, delete tasks) as any user. Only `register_push_token` was gated.
+- **Built (branch `claude/wizardly-newton-zpaynu`, commit `f05cdc84`, NOT merged, NOT deployed):** `toolCaller` + `serverKeys` in `_shared/push-auth.ts`; one call in `execute-tool/index.ts` before `executeToolCall`. Allows a server key (legacy service_role or any `SUPABASE_SECRET_KEYS` value) as Bearer or apikey, or the user's own token for exactly `userId`. Else 401 `{"success":false,"error":"unauthorized"}`. `mintCaller` unchanged (send-push untouched). GET /definitions open.
+- **Evidence:** ACs `docs/qc-evidence/AC-execute-tool-caller-auth.md` (independent AC agent). `npm test` 874/874 (+25 new in `execute-tool/index.caller-auth.test.ts`; AC-21 test inverted, not deleted). mutate.sh FIRED (control EQUIVALENT) x3: gate off (AC-7), userId equality skipped (AC-9), token logged (AC-15). Red-team pre-pass running → `docs/qc-evidence/REDTEAM-execute-tool-caller-auth.md`.
+- **Not built, by choice:** the "probe unknown keys against Supabase" path (AC-4/5/11, 27-28) — Cloudflare caller C9 had zero traffic in 48h and sends the service key; the probe adds attack surface.
+- **Behaviour changes to report:** signed-out demo voice (RealtimeVoiceAssistant demo id + anon key) loses tools (G3). register_push_token now also accepts an sb_secret_ key (AC-23 widening).
+- **Open:** red-team → PR → independent verifier → merge (auto-deploys) → live check per AC file section 4. Then owner confirms.
+
 ## ACT:task-parser-strict — stop the AI task reader writing status words into priority (2026-11-28)
 - **Owner:** "This doesn't solve the fact it is suddenly tagging with bad priority values etc... what changed?" then "Go on your recommendations as long as reversible".
 - **Measured 2026-11-26:** 15 replays of the 2026-11-19 failing input ("Create a Trinnex RAG similar to the Azure agent RAG" / "Build a Trinnex chatbot widget in Huddle") through the live ai-task-parser (pg_net, no userId, nothing written): function logs show priority "BACKLOG" normalised on 26 of 30 tasks. Cause: the prompt only DESCRIBED the JSON shape (no response_format), and repeated `status: "BACKLOG"` in ~15 examples. Whether it is new could not be proven: logs keep ~1 day, error_log never recorded it, repo history starts 2026-10-15; the prompt near priority/status is unchanged since then.

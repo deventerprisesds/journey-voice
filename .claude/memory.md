@@ -1,5 +1,5 @@
 # Project Memory — journey-voice
-Last updated: 2026-11-19
+Last updated: 2026-12-12
 
 > **MOVE THE DATE ABOVE IN THE SAME COMMIT THAT APPENDS A SECTION.** It read `2026-09-21` while
 > this file already carried sections dated 2026-10-08 and 2026-10-12 — three weeks of the header
@@ -18,6 +18,13 @@ Last updated: 2026-11-19
 
 - [2026-11-19] Calendar ignore list now also drops TENTATIVE events (show_as) — `_shared/calendar-ignore.ts` isIgnoredCalendarEvent; config.calendarIgnoreTentative (default on). AC-MTG-7 superseded for stored calendar. #130. NOT owner-confirmed.
 - [2026-11-20] SUPERSEDES the line above (branch `claude_tentative-group-only`, NOT merged/deployed): tentative is ignored only for GROUP invites (>= `TENTATIVE_GROUP_MIN_OTHERS`=2 other people via meetings.ts otherPeople; `attendees:[]` kept). Delta-sync purge is targeted by id (`purgeTentativeGroups`). New: 15-min `calendar-delta-sync-job` cron (migration 20261120120000, NOT applied) and a today-change single-day rebuild (`calendar-today-change.ts` + `kickCalendarChangeRebuild`, triggerSource `calendar_change`). Evidence: docs/qc-evidence/BUILD-tentative-group-only.md.
+
+## execute-tool caller gate (2026-12-12, branch claude/wizardly-newton-zpaynu, NOT merged)
+- Every execute-tool POST must now prove a caller: `toolCaller()` in `_shared/push-auth.ts`. Server keys = `SUPABASE_SERVICE_ROLE_KEY` + every value of `SUPABASE_SECRET_KEYS` JSON, accepted on `Authorization: Bearer` OR `apikey`. User path = `auth.getUser(bearer).id === body.userId`, exact.
+- All real server callers (huddle-proxy, hybrid-assistant-api, conversation-relay-handler, `_shared/tool-executor.ts`, Cloudflare TwilioCallSession) send the service key as Bearer — they keep working. Web callers use `functions.invoke` with the signed-in session.
+- **Supabase legacy keys deadline (read in Supabase docs 2026-12-12):** "The legacy anon and service_role keys keep working until the end of 2026" — 19 days out. New `sb_secret_` keys go on the `apikey` header, not Bearer. Every server-to-server caller above sends the legacy key as Bearer; the gate already accepts sb_secret_ on either header, but each CALLER must be migrated before the cut-off. Not done — flagged to owner.
+- Known residual gaps (not this fix): the relays (conversation-relay-handler, twilio bridges) are verify_jwt=false and take userId from their own callers (G4); `context.userProfile` is trusted by sendEmail (G5).
+- Logs: `[EXECUTE-TOOL] refused <tool>: <reason>` / `[EXECUTE-TOOL] <tool> allowed: <kind>` — use these in query_logs to prove live callers.
 
 ## Ignore by Outlook category -- LIVE (2026-11-22 #140; owner NOT yet confirmed in the app)
 - `config.calendarIgnoreCategories` (names, exact match after trim + case-fold) in `_shared/calendar-ignore.ts`; every writer (OneDrive feed, delta-sync, integration-manager) stores `external_calendar_events.categories`. Owner has `["Purple category"]`.
