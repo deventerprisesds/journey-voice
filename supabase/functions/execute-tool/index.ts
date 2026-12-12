@@ -332,7 +332,8 @@ async function executeToolCall(
   userId: string,
   context: ExecuteToolRequest['context'] = { interface: 'chat' }
 ): Promise<ExecuteToolResponse> {
-  console.log(`[EXECUTE-TOOL] Executing: ${toolName}`, { args, userId, interface: context.interface });
+  // Defanged like the gate's lines: toolName is caller-chosen (verifier loop 1, V6, 2026-12-12).
+  console.log(`[EXECUTE-TOOL] Executing: ${String(toolName).replace(/[^A-Za-z0-9_-]/g, '?').slice(0, 64)}`, { args, userId, interface: context.interface });
 
   try {
     switch (toolName) {

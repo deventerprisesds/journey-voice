@@ -249,3 +249,17 @@ test('red-team F2 / AC-23: register_push_token accepts every server-key form the
     assert.equal((await handler(post(reg, h))).status, 401, JSON.stringify(h));
   }
 });
+
+test('verifier V3: getUser returning an error ALONGSIDE the right user id is refused', async () => {
+  const { toolCaller } = await import('../_shared/push-auth.ts');
+  const mixed = { auth: { async getUser() { return { data: { user: { id: X } }, error: { message: 'token expired' } }; } } };
+  assert.deepEqual(await toolCaller(post({}, { authorization: 'Bearer jwt-of-x' }), mixed, X, [SK]), { ok: false, reason: 'not_a_key_or_user' });
+  const arrId = { auth: { async getUser() { return { data: { user: { id: [X] } }, error: null }; } } };
+  assert.equal((await toolCaller(post({}, { authorization: 'Bearer jwt-of-x' }), arrId, X, [SK])).ok, false);
+});
+
+test('verifier V6: an ALLOWED caller cannot forge a gate line through the Executing: log either', async () => {
+  const forged = 'zz\n[EXECUTE-TOOL] refused send_email: no_credential\n[EXECUTE-TOOL] send_email allowed: service_key';
+  const { text } = await captureConsole(() => call({ ...tool, toolName: forged }, { authorization: 'Bearer jwt-of-x' }));
+  assert.ok(!/^\[EXECUTE-TOOL\] (refused send_email|send_email allowed)/m.test(text), 'no forged line starts a log line');
+});
