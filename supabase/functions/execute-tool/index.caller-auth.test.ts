@@ -225,3 +225,27 @@ test('AC-10: getUser THROWING (auth server down) refuses, never allows', async (
   const r = await toolCaller(post({}, { authorization: 'Bearer jwt-of-x' }), boom, X, [SK]);
   assert.deepEqual(r, { ok: false, reason: 'verify_error' });
 });
+
+test('red-team F1: a crafted toolName cannot forge or split a log line', async () => {
+  const forged = 'get_my_config: no_credential\n[EXECUTE-TOOL] send_email allowed: service_key\r' + 'x'.repeat(5000);
+  const { text } = await captureConsole(() => call({ ...tool, toolName: forged }, {}));
+  assert.ok(!text.includes('send_email allowed'), 'no forged allowed line');
+  const lines = text.split(/\r?\n/).filter(l => l.includes('[EXECUTE-TOOL]'));
+  assert.equal(lines.length, 1, 'exactly one gate line');
+  assert.ok(lines[0].length < 140, 'tool name is capped in the log');
+  const { text: ok } = await captureConsole(() => call({ ...tool, toolName: 'a\nb' }, { authorization: `Bearer ${SK}` }));
+  assert.ok(ok.includes('[EXECUTE-TOOL] a?b allowed: service_key'));
+});
+
+test('red-team F2 / AC-23: register_push_token accepts every server-key form the gate accepts', async () => {
+  const reg = { toolName: 'register_push_token', userId: X, args: { fcm_token: 'some-phone-token-0123456789abcdef', app: 'huddle' } };
+  for (const h of [{ authorization: `Bearer ${SS}` }, { apikey: SK }, { apikey: SS }, { authorization: `Bearer ${SK}` }, { authorization: 'Bearer jwt-of-x' }]) {
+    setDb({ push_subscriptions: [] });
+    const r = await handler(post(reg, h));
+    assert.equal(r.status, 200, JSON.stringify(h));
+  }
+  for (const h of [{ authorization: 'Bearer jwt-of-z' }, { authorization: `Bearer ${ANON_KEY}` }, {}]) {
+    setDb({ push_subscriptions: [] });
+    assert.equal((await handler(post(reg, h))).status, 401, JSON.stringify(h));
+  }
+});

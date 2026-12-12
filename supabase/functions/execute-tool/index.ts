@@ -7,7 +7,7 @@ import { CATEGORY_KEYS, normalizeCategory, recognizeCategory } from "../_shared/
 import { normalizePriority, recognizePriority } from "../_shared/task-priority.ts";
 import { getTopicGroupsManual, WINDOW_RANGES, CATEGORY_WINDOW_MAPPING } from "../_shared/call-context-builder.ts";
 import { resolveConfig, validateTaskWindow, activeCaveats } from "../_shared/scheduling-defaults.ts";
-import { mintCaller, serverKeys, toolCaller } from "../_shared/push-auth.ts";
+import { serverKeys, toolCaller } from "../_shared/push-auth.ts";
 import { runDedup, finalizeDedup, undoDedupSkips, type DedupLogEntry } from "../_shared/task-dedup.ts";
 import { updateCalendarEvent, deleteCalendarEvent, makeSupabaseCalendarEditDeps } from "../_shared/calendar-edit.ts";
 import { rebuildSchedule, makeRebuildDeps } from "../_shared/rebuild-schedule.ts";
@@ -3421,26 +3421,22 @@ serve(async (req) => {
       userId,
       serverKeys(SUPABASE_SERVICE_KEY, Deno.env.get('SUPABASE_SECRET_KEYS')),
     );
+    // toolName is caller-chosen: log a defanged copy so a crafted name cannot forge or split a log
+    // line (red-team F1, 2026-12-12; the `allowed:` line is the live proof each caller works).
+    const logName = toolName.replace(/[^A-Za-z0-9_-]/g, '?').slice(0, 64);
     if (!caller.ok) {
-      console.warn(`[EXECUTE-TOOL] refused ${toolName}: ${caller.reason}`);
+      console.warn(`[EXECUTE-TOOL] refused ${logName}: ${caller.reason}`);
       return new Response(JSON.stringify({ success: false, error: 'unauthorized' }), {
         status: 401,
         headers: { ...corsHeaders, 'Content-Type': 'application/json' }
       });
     }
-    console.log(`[EXECUTE-TOOL] ${toolName} allowed: ${caller.kind}`);
+    console.log(`[EXECUTE-TOOL] ${logName} allowed: ${caller.kind}`);
 
-    // Device registration is the one tool here that hands a user's alarm pushes to a device, so it
-    // needs a caller that proves itself (owner-approved Option A, 2026-10-27): the service-role key
-    // (huddle-proxy, after its own JOURNEY_PROXY_TOKEN check, resolves the user server-side) or the
-    // user's own login. The anon key / another user's JWT / no bearer -> 401.
-    if (toolName === 'register_push_token' && (await mintCaller(req, supabase, userId, SUPABASE_SERVICE_KEY)) === 'none') {
-      console.warn('[EXECUTE-TOOL] register_push_token refused: caller is neither service role nor this user');
-      return new Response(JSON.stringify({ success: false, error: 'unauthorized' }), {
-        status: 401,
-        headers: { ...corsHeaders, 'Content-Type': 'application/json' }
-      });
-    }
+    // register_push_token needed "service role or this user's own login" (owner-approved Option A,
+    // 2026-10-27). The gate above now enforces exactly that for EVERY tool, and also accepts the new
+    // sb_secret_ server keys and the apikey header (AC-23, a deliberate widening), so the old separate
+    // mintCaller check here was removed: it refused keys the gate accepts (red-team F2, 2026-12-12).
 
     const result = await executeToolCall(supabase, toolName, args || {}, userId, context);
 
