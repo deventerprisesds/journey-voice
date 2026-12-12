@@ -1,0 +1,56 @@
+# WHAT:       Live check of the execute-tool caller gate (PR #147): an unauthenticated call is refused,
+#             and the real server callers still get through. Prints HTTP status codes only.
+# WHY:        The gate can only be proven against keys the session cannot see. C9 (Cloudflare
+#             TwilioCallSession) sends `Bearer $CF_SUPABASE_SERVICE_KEY`; if that key is not byte-equal to
+#             the edge function's service-role key (or listed in SUPABASE_SECRET_KEYS), phone tools 401.
+#             C5 (huddle-proxy, which Huddle and the EDS MCP hub use) is checked end to end.
+# SUPERSEDES: nothing. SUPERSEDED-BY: nothing -- current.
+# EVIDENCE:   docs/qc-evidence/VERIFY-execute-tool-caller-auth-loop1.md ("C9 is unverified")
+#
+# Uses only existing secrets (CF_SUPABASE_SERVICE_KEY, JOURNEY_PROXY_TOKEN); mints none. Never echoes a
+# key. The tool is read-only (get_my_config, section my_profile) against a userId that matches no user,
+# so a 200 proves only that the gate let the caller in, and touches no real data.
+name: Verify execute-tool callers (dispatch-only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      caller_email:
+        description: "Optional: an Entra email huddle-proxy resolves to a journey user (C5 check). Blank skips C5."
+        required: false
+        default: ""
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      URL: https://wwxgajrtmslzklnyplah.supabase.co/functions/v1/execute-tool
+      PROXY: https://wwxgajrtmslzklnyplah.supabase.co/functions/v1/huddle-proxy
+      CF_KEY: ${{ secrets.CF_SUPABASE_SERVICE_KEY }}
+      PROXY_TOKEN: ${{ secrets.JOURNEY_PROXY_TOKEN }}
+      CALLER: ${{ github.event.inputs.caller_email }}
+    steps:
+      - name: Gate checks (status codes only)
+        run: |
+          set -u
+          BODY='{"toolName":"get_my_config","userId":"00000000-0000-4000-8000-000000000000","args":{"section":"my_profile"}}'
+          code() { curl -s -o /dev/null -w '%{http_code}' -X POST "$URL" -H 'Content-Type: application/json' "$@" -d "$BODY"; }
+          fail=0
+          c=$(code); echo "no credential            -> $c (want 401)"; [ "$c" = 401 ] || fail=1
+          c=$(code -H 'Authorization: Bearer not-a-real-key'); echo "junk bearer              -> $c (want 401)"; [ "$c" = 401 ] || fail=1
+          if [ -n "${CF_KEY:-}" ]; then
+            c=$(code -H "Authorization: Bearer $CF_KEY"); echo "C9 Cloudflare key (Bearer) -> $c (want 200)"; [ "$c" = 200 ] || fail=1
+          else
+            echo "C9: CF_SUPABASE_SERVICE_KEY not readable by this repo -- NOT TESTED"; fail=1
+          fi
+          c=$(curl -s -o /dev/null -w '%{http_code}' "$URL/definitions"); echo "GET /definitions, no cred -> $c (want 200)"; [ "$c" = 200 ] || fail=1
+          if [ -n "${CALLER:-}" ]; then
+            c=$(curl -s -o /tmp/p.json -w '%{http_code}' -X POST "$PROXY/tool" \
+              -H "Authorization: Bearer $PROXY_TOKEN" -H 'x-huddle-proxy: 1' -H 'Content-Type: application/json' \
+              -d "{\"toolName\":\"get_my_config\",\"args\":{\"section\":\"my_profile\"},\"caller\":{\"entra_email\":\"$CALLER\"}}")
+            ok=$(python3 -c "import json;print(json.load(open('/tmp/p.json')).get('ok'))" 2>/dev/null || echo "?")
+            echo "C5 huddle-proxy /tool     -> $c ok=$ok (want 200 ok=True)"; [ "$c" = 200 ] && [ "$ok" = True ] || fail=1
+          else
+            echo "C5: no caller_email given -- skipped"
+          fi
+          exit $fail
