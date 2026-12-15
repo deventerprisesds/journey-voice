@@ -3,6 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { normalizeDueDate, normalizeDateTime, getTodayInTimezone, formatInTimezone, localDateToUtcBounds } from "../_shared/timezone.ts";
 import { activityBusySlots, resolveActivities, normalizeActivity, matchActivity, planPush, toMinutes, minutesToHHMM, parseClockTime, type PushItem } from "../_shared/activities.ts";
 import { getToolDefinitions } from "../_shared/tool-definitions.ts";
+import { pickRawDueDate } from "../_shared/due-date-pick.ts";
 import { CATEGORY_KEYS, normalizeCategory, recognizeCategory } from "../_shared/categories.ts";
 import { normalizePriority, recognizePriority } from "../_shared/task-priority.ts";
 import { getTopicGroupsManual, WINDOW_RANGES, CATEGORY_WINDOW_MAPPING } from "../_shared/call-context-builder.ts";
@@ -1899,7 +1900,8 @@ async function parseAndCreateTasks(
         rawDueDate = null;
         console.log(`[PARSE_AND_CREATE] Priority+no date phrase → due_date null`);
       } else {
-        rawDueDate = task.due_date || targetDate || null;
+        // The caller's explicit target_date wins over the parser's guess (_shared/due-date-pick.ts).
+        rawDueDate = pickRawDueDate(args.target_date, targetDate, task.due_date);
       }
       const normalizedDueDate = rawDueDate ? normalizeDueDate(rawDueDate, tz) : null;
       
