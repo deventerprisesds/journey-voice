@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
-import { resolveConflictRules, conflictWeightOf } from "../_shared/conflict-rules.ts";
+import { resolveConflictRules } from "../_shared/conflict-rules.ts";
+import { resolveDeadlineGroup, deadlineMembership, compareCandidates, type DeadlineMembership } from "../_shared/deadline-group.ts";
 import { nightlySetting, skipNightlyRun } from '../_shared/nightly-switch.ts';
 import { freesSlot as frees_slot } from '../_shared/done-slot.ts';
 import { runsInBackground } from '../_shared/builder-background.ts';
@@ -309,6 +310,7 @@ async function buildSchedules(req: Request): Promise<Response> {
       const categoryWeights = resolveCategoryWeights(config);
       // Owner-defined "wins when tasks compete" rules (Settings). Empty = today's ordering exactly.
       const conflictRules = resolveConflictRules(config);
+      const deadlineGroup = resolveDeadlineGroup(config);
       // Temporary caveat overlay — expired ones filtered here, so no cron is needed.
       const caveats = activeCaveats(config);
       if (caveats.length) {
@@ -1194,49 +1196,27 @@ async function buildSchedules(req: Request): Promise<Response> {
               return { ...task, score: Math.max(score, 0), isPriorityBoard: mappedIds.includes(task.id) };
             });
 
-          // Sort: Tier A → Tier B → everything else (Tier C + non-assignment) competes on
-          // is_priority → priority_rank → score → due_date NULLS LAST.
+          // Sort: Tier A → Tier B → DEADLINE GROUP → everything else (Tier C + non-assignment) competes on
+          // conflict weight → is_priority → priority_rank → score → due_date NULLS LAST.
           // Per approved plan: Tier A/B keep deadline-jump behavior (immovable external dates);
           // Tier C no longer auto-jumps priority-board work.
-          scoredCandidates.sort((a, b) => {
-            const aTier = (a as any).assignment_id ? (assignmentTier[a.id] || 'C') : null;
-            const bTier = (b as any).assignment_id ? (assignmentTier[b.id] || 'C') : null;
-
-            // Tier A always first
-            const aIsAB = aTier === 'A' || aTier === 'B';
-            const bIsAB = bTier === 'A' || bTier === 'B';
-            if (aIsAB && !bIsAB) return -1;
-            if (!aIsAB && bIsAB) return 1;
-
-            // Both are A/B — A before B, then due ASC within each tier
-            if (aIsAB && bIsAB) {
-              if (aTier !== bTier) return aTier === 'A' ? -1 : 1;
-              const aDue = a.due_date ? new Date(a.due_date).getTime() : Infinity;
-              const bDue = b.due_date ? new Date(b.due_date).getTime() : Infinity;
-              return aDue - bDue;
-            }
-
-            // Everyone else (Tier C + non-assignment) competes on the same comparator
-            // Owner conflict rules first. Ordering only decides who gets a window that several candidates
-            // want, so a weight changes nothing when there is room for everyone -- it is conflict-only.
-            const aW = conflictWeightOf(a as any, conflictRules);
-            const bW = conflictWeightOf(b as any, conflictRules);
-            if (aW !== bW) return bW - aW;
-            const aPri = (a as any).is_priority ? 1 : 0;
-            const bPri = (b as any).is_priority ? 1 : 0;
-            if (aPri !== bPri) return bPri - aPri;
-            if (aPri && bPri) {
-              const aRank = (a as any).priority_rank ?? 9999;
-              const bRank = (b as any).priority_rank ?? 9999;
-              if (aRank !== bRank) return aRank - bRank;
-            }
-            if (b.score !== a.score) return b.score - a.score;
-            // due_date ASC NULLS LAST
-            if (a.due_date && b.due_date) return new Date(a.due_date).getTime() - new Date(b.due_date).getTime();
-            if (a.due_date) return -1;
-            if (b.due_date) return 1;
-            return 0;
-          });
+          // Deadline group (owner 2026-12-15): a task due on THIS day (targetISO, local to the user's
+          // timezone) or up to N days overdue sorts ahead of the stars. Membership is computed once per
+          // candidate per day here, never inside the comparator. config.deadlineGroup switches it off.
+          const tierOfCandidate = (t: any): 'A' | 'B' | 'C' | null =>
+            t.assignment_id ? (assignmentTier[t.id] || 'C') : null;
+          const deadlineOf = new Map<string, DeadlineMembership>();
+          for (const t of scoredCandidates as any[]) {
+            const tier = tierOfCandidate(t);
+            deadlineOf.set(t.id, (tier === 'A' || tier === 'B')
+              ? { member: false, overdueDays: null }
+              : deadlineMembership(t.due_date, targetISO, timezone, deadlineGroup));
+          }
+          scoredCandidates.sort((a, b) => compareCandidates(a, b, {
+            tierOf: tierOfCandidate,
+            conflictRules,
+            inDeadlineGroup: (t: any) => deadlineOf.get(t.id)?.member === true,
+          }));
 
           // SCORING_AUDIT: emit top-20 score breakdown for diagnostic queries.
           // Lets us answer "why did X outscore Y" without re-running the builder.
@@ -1249,10 +1229,12 @@ async function buildSchedules(req: Request): Promise<Response> {
             priority_rank: (t as any).priority_rank ?? null,
             pushed_count: (t as any).pushed_count ?? 0,
             due_date: t.due_date ?? null,
+            deadline_group: deadlineOf.get(t.id)?.member === true,
+            overdue_days: deadlineOf.get(t.id)?.overdueDays ?? null,
           }));
           pushStep(
             `SCORING_AUDIT_${targetISO}`,
-            { targetISO, candidateCount: scoredCandidates.length },
+            { targetISO, candidateCount: scoredCandidates.length, deadlineGroup, timezone },
             { topTwenty: auditTop },
             Date.now(),
           );
