@@ -52,3 +52,45 @@ Per-user `try` at index.ts:336, `catch (userError)` at :2044: a throw anywhere i
 - RT-15 block: wrapped in its own try/catch (index.ts:1063/:1082). Its free variables (`unscheduledOrPending` :439, `sessionManagedIds` :697, `scheduledTaskIds` :760) are in scope; `weekResults` is `Record<string, any>` (:980) so the extra field type-checks.
 - STEP 4 pass is NOT wrapped. Every call in it is throw-safe: `getPreferredWindows` / `resolveCategoryDailyCap` tolerate null/unknown category (read scheduling-defaults.ts:59-82, :302-318) and are already called with the same args by the unchanged fill loop; `durationOf` uses `?.`; the two `find(...)!` look up ids that came from `untilDoneToPlace` itself; the planner is pure array work. `sameDayTitleDedup` throws on a null `title` exactly as the OLD inline `task.title.toLowerCase()` did -- no new crash surface.
 - `deferredAssignmentsToday` (a tagged assignment can end up both deferred and placed) has no reader at HEAD (grep: only pushes at :1339/:1420), so no double effect.
+
+## Claim 5: three exact-count guards raised honestly -- CONFIRMED
+Counts in `nightly-schedule-builder/index.ts`, base 90e18f57 vs head eeae791f (`grep -cF`):
+
+| guard | pattern | base | head | the one new line |
+|---|---|---|---|---|
+| PD-5 (per-day-rebuild.test.ts) | `.or(unscheduledOrPending())` | 3 | 4 | :1071, inside the RT-15 try block |
+| AC-P2-1b (scheduling-caps.test.ts) | `resolveCategoryDailyCap(` | 3 | 4 | :1472, RT-16 admission, uses the `targetDayOfWeek === 0 \|\| targetDayOfWeek === 6, { fallback: MAX_ASSIGNMENTS_PER_DAY }` form the same test asserts |
+| WIRE-1 (work-session-pass.test.ts) | `.not('tags', 'cs', '{work-session}')` | 4 | 5 | :1073, inside the RT-15 try block |
+
+Each test file's diff is exactly one changed line (the number and its message); no other assertion in those
+files was loosened. The other pre-existing sites are unchanged.
+
+## Red-team fixes RT-1/2/3/14/15/16 -- CONFIRMED landed (unit level)
+- RT-1 red-team's own case: `[big 120, small 5]`, 20 free, T 30 -> observed `{"evicted":["big"],"windowRemaining":{"w":110}}` (red team saw both evicted, remaining 115). Mutations v6 FIRED, v4 INERT (boundary gap above).
+- RT-2 v3 FIRED; RT-3 v5 FIRED.
+- RT-14: own mutation "tagged no longer beats untagged twin" -> FIRED (control EQUIVALENT) on `RT-14 a tagged task beats`.
+- RT-15: own mutation "listing also emits rows for keep-until-done" -> FIRED on `RT-15 only exactly-tagged`. Rows land only in the internal `steps` trace (`pushStep`, index.ts:330); nothing outside the builder reads `PLACEMENT_` (grep of supabase/functions + src). So this is run-log visibility, NOT the owner-facing "visibly listed on that day's view" alternative in D-3 (inference from grep). Builder's table correctly keeps that row NOT REACHED.
+- RT-16: own boundary mutation `count >= cap` -> `count > cap` -> FIRED on `RT-16 a tagged Tier`.
+
+## Claim 2: build log AC status table -- CONFIRMED as stated (each DONE row is unit/source level only)
+| AC row | builder says | verifier |
+|---|---|---|
+| D-2 1.5 exemption, untagged archived as today | DONE unit+wiring | CONFIRMED: guard precedes the DONE update (read), UD-7/9/10 pass, v1 FIRED |
+| D-2/Q-4 keep-until-done exempt in 1.5 AND 1.6 | DONE unit+wiring | CONFIRMED: both loops call `isArchiveExempt` (either tag) before the write; v1 FIRED on UD-10. (STEP 1.6's `thirtyDaysAgo` number[] defect the builder flagged is pre-existing, untouched -- correctly left out of scope) |
+| D-3 slot each day, full day displaces lowest-ranked untagged | DONE planner+wiring, NOT live | CONFIRMED as scoped: planner + wiring read, v3/v5/v6 FIRED. Never executed end to end |
+| D-3 no_capacity early exit | NOT REACHED | CONFIRMED honest; RT-15 adds a run-log row only |
+| D-4 no priority / is_priority / score write | DONE | CONFIRMED by reading the pass: writes only selectedCandidates, dayPlacements, dayRejections, dailyAssignmentCount, windowRemaining |
+| D-6 / S-35 exact string | DONE | CONFIRMED in JS (v2 FIRED). RT-15 SQL uses `.contains` then JS `===` re-check (v8 FIRED). PG case-sensitivity (G-4) still not checked live |
+| D-7 untagged unchanged | DONE | CONFIRMED by claim 4 reading + 925/925 |
+| D-3 live (Test- task, 3 nights) | NOT REACHED | CONFIRMED NOT REACHED: PR not merged, nothing deployed |
+
+## Regression baseline
+Live golden path: NOT APPLICABLE -- this PR changes one Supabase edge function and is not merged or deployed, so
+the live app runs exactly the old code. No UI claims exist, so no browser UAT is owed. The outstanding live check
+is backend: D-3 on 3 nightly runs after merge + deploy.
+
+## Verdict
+CONFIRMED: claims 1, 2, 4, 5, 6 and the RT fixes. Claim 3 CONFIRMED for all four requested areas, plus ONE GAP:
+the minimal-eviction guard does not pin the exact-fit boundary (`>=` -> `>` is INERT; behaviour differs, shown by probe).
+REFUTED: none. NOT REACHED: live D-3 (needs deploy + 3 nights); STEP 4 end-to-end execution (no Deno/Supabase runtime).
+Verdict: MERGE (backend-only, zero UI claims), with two follow-ups: add an exact-fit RT-1 test; run the live D-3 check post-deploy.
