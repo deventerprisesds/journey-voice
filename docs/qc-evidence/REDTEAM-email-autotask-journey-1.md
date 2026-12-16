@@ -28,6 +28,24 @@ No implementation edits were made. "Observed" = executed the pure helper with no
 | RT-13 | day with no tagged candidate | identical decisions | code-read: whole block guarded by `untilDoneToPlace.length > 0`; tagged task already selected by the fill is excluded from `untilDoneToPlace` -> no-op | HOLDS (D-7) |
 | RT-14 | tagged task whose title equals (case/space-insensitively) a higher-scored untagged candidate, or equals the title of anything already scheduled this run | tagged task still gets a slot | code-read: `scheduledTitles` cross-day filter (index.ts:1123) and same-day `seenTitlesThisDay` dedup (lowercase+trim) run BEFORE `untilDoneToPlace` is computed from `dedupedCandidates`, so the tagged twin is dropped silently, no rejection row | **BREAKS** (D-3 edge; realistic for a recurring "Approve timesheet" / "Submit expenses" title) |
 | RT-15 | day where `totalRemainingMinutes <= 0` (events fill every window) | D-3 text: "still placed ... or visibly listed" | code-read: `continue` at index.ts ~1055 runs before STEP 3, so the new pass never runs and no `daily_until_done_no_displaceable_room` row is written. Nothing displaceable exists (events never move), so no slot is correct, but it is SILENT | HOLDS on behaviour, gap on visibility |
-| RT-16 | tagged Tier B/C assignment rejected by the fill for `assignment_cap_N_per_day` | cap respected or explicitly overridden | code-read: new pass places it anyway and does NOT increment `dailyAssignmentCount`, so the per-day assignment cap is bypassed and later fill logic on the same day under-counts; the day's trace holds both an `assignment_cap` rejection and a placement for the same id | **BREAKS** (cap bypass, likely unintended; only if an assignment is ever tagged) |
+| RT-16 | tagged Tier B/C assignment rejected by the fill for `assignment_cap_N_per_day` | cap respected or explicitly overridden | code-read: new pass places it anyway and does NOT increment `dailyAssignmentCount`, so the per-day assignment cap is bypassed and that day's count is understated (the fill loop has already finished, so no other same-day decision reads it); the day's trace holds both an `assignment_cap` rejection and a placement for the same id | **BREAKS** (cap bypass, likely unintended; only if an assignment is ever tagged) |
 | RT-17 | keyword override / caveats on a tagged task | same window rules as the fill | code-read: new pass uses `getPreferredWindows` only, ignoring `getKeywordWindowOverride` and `applyCaveats` | minor divergence; NOT a wrong slot by itself |
 | RT-18 | crash path in the new block | none | code-read: `!` non-null on `find` is safe (ids come from the same array); null category -> `getPreferredWindows` returns all windows; no await/throw in the block | HOLDS |
+
+Builder's own suite for the helper: `node --experimental-strip-types --test supabase/functions/_shared/until-done-tags.test.ts` -> pass 25, fail 0 (it does not cover RT-1..RT-3, RT-14, RT-16).
+
+## NOT REACHED (20-minute budget)
+
+- Live run: no `Test-` task was tagged and pushed through a real nightly run; RT-2/RT-3 scheduler rejection is code-read only.
+- Multi-day roll-over: within one run `scheduledTaskIds` excludes the tagged task from days 2..7 after day 1 commits; whether the next night's run re-offers it (what clears yesterday's `start_time`) was not traced.
+- The reshuffle pass (`allowOverflow: true`) as a rescue for RT-2: it can fetch next-day busy slots; whether it lands the task on the NEXT day (wrong day for D-3) was not traced.
+- G-4 (PostgREST `cs` case-sensitivity) is moot here: the exemption is decided in JS on the selected `tags` column, not by a SQL filter.
+
+## Test suggestions (become tests before the PR)
+
+1. RT-1: `planDailyPlacement` with selected `[big 120 w, small 5 w]`, remaining 20, tagged 30 -> expect `evicted` to be exactly `["big"]` (or whatever minimal-set rule is chosen) and `small` kept.
+2. RT-2: a tagged task must only be offered its category's allowed windows (what `batch-calendar-scheduler` will accept), or the chosen window must be passed through; test: pref full of untagged work + free non-category window -> expect eviction in pref, not placement in the non-category window.
+3. RT-3: never evict in a window the scheduler will reject for that tagged task's category.
+4. RT-14: tagged task with the same normalized title as a higher-scored untagged candidate -> tagged task still placed (or an explicit rejection row is written).
+5. RT-16: tagged Tier C assignment over the daily cap -> decide and assert: either cap respected or count incremented.
+6. RT-15: day with zero capacity and a tagged candidate -> a visible `daily_until_done_no_displaceable_room` row (if D-3's "visibly listed" is required).
