@@ -6,7 +6,7 @@ import { runsInBackground } from '../_shared/builder-background.ts';
 import { pendingIdsForDay, restorableRows } from "../_shared/per-day-rebuild.ts";
 import {
   isArchiveExempt, isDailyUntilDone, planDailyPlacement,
-  passesCrossDayTitleFilter, sameDayTitleDedup, admitUnderAssignmentCap,
+  passesCrossDayTitleFilter, sameDayTitleDedup, admitUnderAssignmentCap, noRoomRejections,
 } from '../_shared/until-done-tags.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
@@ -1058,6 +1058,30 @@ async function buildSchedules(req: Request): Promise<Response> {
           if (totalRemainingMinutes <= 0) {
             console.log(`    ℹ️ No remaining capacity for ${targetISO}`);
             weekResults[targetISO] = { scheduled: 0, reason: 'no_capacity' };
+            // RT-15: daily-until-done tasks that cannot get a slot today are LISTED, not silent. Read-only;
+            // a failure here never affects the run. Untagged days only pay one small query.
+            try {
+              const { data: udRows } = await supabase
+                .from('tasks')
+                .select('id, title, category, tags')
+                .eq('user_id', userId)
+                .contains('tags', ['daily-until-done'])
+                .not('status', 'in', '("DONE","BLOCKED")')
+                .is('completed_at', null)
+                .or(unscheduledOrPending())
+                .not('tags', 'cs', '{parking-lot}')
+                .not('tags', 'cs', '{work-session}');
+              const udNoRoom = noRoomRejections(
+                (udRows || []).filter((r: any) => !scheduledTaskIds.has(r.id) && !sessionManagedIds.has(r.id)),
+              );
+              if (udNoRoom.length > 0) {
+                weekResults[targetISO].dailyUntilDoneNoRoom = udNoRoom.length;
+                pushStep(`PLACEMENT_${targetISO}`, { targetISO, earlyExit: 'no_capacity' }, { accepted: [], rejected: udNoRoom }, Date.now());
+                console.log(`    ⚠️ ${udNoRoom.length} daily-until-done task(s) have no room on ${targetISO} (no capacity)`);
+              }
+            } catch (udErr) {
+              console.warn(`    ⚠️ daily-until-done no-room listing failed (non-fatal):`, udErr);
+            }
             continue;
           }
 

@@ -20,6 +20,7 @@ import {
   passesCrossDayTitleFilter,
   sameDayTitleDedup,
   admitUnderAssignmentCap,
+  noRoomRejections,
 } from './until-done-tags.ts';
 
 const src = readFileSync(new URL('../nightly-schedule-builder/index.ts', import.meta.url), 'utf8');
@@ -387,5 +388,28 @@ describe('RT fixes: assignment cap (RT-16)', () => {
     const r = admitUnderAssignmentCap(items, 1, (t) => t.c);
     assert.deepEqual(r.admitted.map((t) => t.id), ['a1', 'plain']);
     assert.deepEqual(r.turnedAway.map((t) => t.item.id), ['a2']);
+  });
+});
+
+describe('RT fixes: no-capacity day is visible (RT-15)', () => {
+  it('RT-15 only exactly-tagged tasks get a daily_until_done_no_room row', () => {
+    const rows = noRoomRejections([
+      { id: 't', title: 'Approve timesheet', category: 'WORK', tags: ['daily-until-done'] },
+      { id: 'k', title: 'Training', category: 'EDUCATION', tags: ['keep-until-done'] },
+      { id: 'w', title: 'Wrong case', tags: ['Daily-Until-Done'] },
+      { id: 'n', title: 'None', tags: null },
+    ]);
+    assert.deepEqual(rows, [{ taskId: 't', title: 'Approve timesheet', category: 'WORK', reason: 'daily_until_done_no_room' }]);
+  });
+  it('RT-15 wiring: the no_capacity exit keeps its result line, lists tagged tasks, then continues', () => {
+    const start = src.indexOf("weekResults[targetISO] = { scheduled: 0, reason: 'no_capacity' };");
+    const cont = src.indexOf('continue;', start);
+    const block = src.slice(start, cont);
+    assert.ok(start > 0 && cont > start);
+    assert.match(block, /\.contains\('tags', \['daily-until-done'\]\)/);
+    assert.match(block, /const udNoRoom = noRoomRejections\(/);
+    assert.match(block, /pushStep\(`PLACEMENT_\$\{targetISO\}`, \{ targetISO, earlyExit: 'no_capacity' \}, \{ accepted: \[\], rejected: udNoRoom \}/);
+    assert.match(block, /\} catch \(udErr\)/, 'a listing failure never breaks the run');
+    assert.doesNotMatch(block, /\.update\(/, 'read-only');
   });
 });

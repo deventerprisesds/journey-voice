@@ -207,3 +207,16 @@ export function admitUnderAssignmentCap<T>(
   }
   return { admitted, turnedAway };
 }
+
+/**
+ * RT-15: on a day that exits early with no capacity at all (events / fixed-time work fill every window),
+ * nothing can be displaced, so a tagged task gets no slot. These rows make that VISIBLE in the day's
+ * PLACEMENT_ trace instead of silent. Only tasks that actually carry the exact tag produce a row.
+ */
+export function noRoomRejections(
+  tasks: Array<{ id: string; title: string; category?: string | null; tags?: unknown }>,
+): Array<{ taskId: string; title: string; category: string | null; reason: 'daily_until_done_no_room' }> {
+  return tasks
+    .filter((t) => isDailyUntilDone(t.tags))
+    .map((t) => ({ taskId: t.id, title: t.title, category: t.category ?? null, reason: 'daily_until_done_no_room' as const }));
+}
