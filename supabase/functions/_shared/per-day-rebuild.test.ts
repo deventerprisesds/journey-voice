@@ -41,6 +41,6 @@ describe('per-day rebuild', () => {
 
   it('PD-5 queued tasks stay candidates (so a later-day task can still be pulled earlier)', () => {
     const src = readFileSync(new URL('../nightly-schedule-builder/index.ts', import.meta.url), 'utf8');
-    assert.equal((src.match(/\.or\(unscheduledOrPending\(\)\)/g) || []).length, 3, 'tier list + both day-candidate queries');
+    assert.equal((src.match(/\.or\(unscheduledOrPending\(\)\)/g) || []).length, 4, 'tier list + both day-candidate queries + the RT-15 daily-until-done no-room listing (read-only)');
   });
 });

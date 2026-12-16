@@ -31,7 +31,7 @@ describe('P2 coursework caps from Settings', () => {
 
   it('AC-P2-1b every builder cap site goes through resolveCategoryDailyCap with a 0/6 weekend flag', () => {
     const calls = BUILDER.match(/resolveCategoryDailyCap\(/g) ?? [];
-    assert.equal(calls.length, 3, 'pass-1 cap + top-up day cap + top-up per-task cap');
+    assert.equal(calls.length, 4, 'pass-1 cap + top-up day cap + top-up per-task cap + daily-until-done admission (RT-16)');
     assert.ok(!/>=\s*MAX_ASSIGNMENTS_PER_DAY/.test(BUILDER), 'no comparison against the bare constant');
     assert.ok(/placedAssignmentsToday >= assignmentCapToday/.test(BUILDER), 'pass-1 compares the resolved cap');
     assert.ok(/targetDayOfWeek === 0 \|\| targetDayOfWeek === 6,\s*\{ fallback: MAX_ASSIGNMENTS_PER_DAY \}/.test(BUILDER),
