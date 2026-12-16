@@ -57,3 +57,58 @@ Base: `origin/main` 90e18f57. Branch: `claude/gallant-pasteur-4z4dn7`. Nothing m
 - Chunk 1: helper + wiring + 25 tests (`until-done-tags.test.ts`): 25/25 pass. `undef-check` on both
   files: 0 new undefined symbols. Both files parse with node `stripTypeScriptTypes` (control: a broken
   file is rejected). No Deno or tsc in this container, so there is no typecheck.
+- Chunk 2: full suite and mutation proofs.
+  - `npm test` (node scripts/run-tests.mjs): **tests 910, pass 910, fail 0, exit 0**. The output shows
+    25 `ok … UD-` lines, so the collector picks up the new file.
+  - Mutation proofs: `mutate.sh`, anchors and replacements read from files, test command
+    `node --experimental-strip-types --no-warnings --test supabase/functions/_shared/until-done-tags.test.ts`.
+    Every one restored to HEAD with a clean tree.
+
+| # | file | defect put back | named test | outcome |
+|---|---|---|---|---|
+| m1 | until-done-tags.ts | `isArchiveExempt` returns false (archive exemption gone) | UD-2 exact tag matches | FIRED (control EQUIVALENT) |
+| m2 | until-done-tags.ts | exact match becomes trim + lower-case | UD-3 case, spacing | FIRED (control EQUIVALENT) |
+| m3 | until-done-tags.ts | full-day displacement removed | UD-13 FULL DAY | FIRED (control EQUIVALENT) |
+| m4 | until-done-tags.ts | displaces highest-ranked first instead of lowest | UD-13 FULL DAY | FIRED (control EQUIVALENT) |
+| m5 | until-done-tags.ts | another tagged task can be displaced | UD-18 two tagged | FIRED (control EQUIVALENT) |
+| m10 | until-done-tags.ts | Tier A/B (protected) can be displaced | UD-15 never displaces | FIRED (control EQUIVALENT) |
+| m6 | index.ts | STEP 1.5 exemption guard becomes `if (false)` | UD-7 STEP 1.5 | FIRED (control EQUIVALENT) |
+| m7 | index.ts | STEP 1.6 exemption guard becomes `if (false)` | UD-8 STEP 1.6 | FIRED (control EQUIVALENT) |
+| m8 | index.ts | STEP 4 daily pass disabled | UD-23 the pass runs | FIRED (control EQUIVALENT) |
+| m9 | index.ts | STEP 1.6 stops selecting `tags` | UD-8 STEP 1.6 | FIRED (control EQUIVALENT) |
+
+  The first attempt passed `not ok .* UD-2` as the name. mutate.sh adds `not ok .*` itself, so it
+  reported UNDETERMINED (no verdict, nothing proven). Re-run with bare names, results above.
+  m6..m9 are guarded by **source-structure** tests (no Deno or Supabase runtime here), not by executing
+  the STEP 4 block.
+
+## AC status
+
+| AC | status | evidence |
+|---|---|---|
+| D-2 tagged stale task not archived in 1.5; untagged archived as today | DONE (unit + wiring) | UD-7, UD-9, UD-10; m1, m6 |
+| D-2/Q-4 training (`keep-until-done`) not archived in 1.5 or 1.6 | DONE (unit + wiring) | UD-2, UD-6, UD-8, UD-10; m7, m9 |
+| D-3 slot each day; full day displaces lowest-ranked untagged | DONE in the planner + wiring; NOT live-verified | UD-11..UD-18, UD-23; m3, m4, m5, m8, m10 |
+| D-3 when the day has zero room even before candidates (`no_capacity` early exit) | NOT REACHED | see residual risk 1 |
+| D-4 no is_priority / priority / score write | DONE | UD-19, UD-24 |
+| D-6 / S-35 / G-4 exact string only | DONE (JS exact match; PG `cs` not used for these tags) | UD-3, UD-4, UD-5; m2 |
+| D-7 untagged unchanged | DONE by construction (pass skipped when no tagged candidate) + suite green | UD-9, UD-21, UD-23; npm test 910/910 |
+| D-3 live check (Test- task on 3 consecutive nights) | NOT REACHED (needs merge + deploy + 3 nightly runs) | |
+
+## Residual risks
+
+1. **A day with no free time before candidates are gathered** (`totalRemainingMinutes <= 0`, then
+   `continue` with `no_capacity`): the pass never runs because events, fixed-time tasks or Tier A
+   pre-placements fill the day, and none of those may be displaced. The task lands on the next day of
+   the same run that has room. It stays visible on the board (not DONE). The same applies to days with
+   no active windows.
+2. **The AI batch scheduler can still reject the placement** (STEP 5). The reshuffle pass then retries
+   with `allowOverflow`. The builder guarantees selection, not the final slot. If both fail, the next
+   day of the run picks it up.
+3. **Window choice**: a tagged task may fall back to any active window, not only its category's windows.
+   This is deliberate so it gets a slot every day, but it is a policy choice.
+4. **`parking-lot` wins**: a task tagged both `parking-lot` and `daily-until-done` is never a candidate,
+   because the explicit opt-out filter runs at the query.
+5. **Untagged scheduling** changes only on a day where a tagged task needs displacement room. Then exactly
+   the displaced task(s) move, with a `displaced_by_daily_until_done` rejection row in the `PLACEMENT_`
+   trace. They stay candidates for later days of the same run.
