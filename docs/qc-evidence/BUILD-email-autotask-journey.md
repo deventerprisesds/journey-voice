@@ -112,3 +112,35 @@ Base: `origin/main` 90e18f57. Branch: `claude/gallant-pasteur-4z4dn7`. Nothing m
 5. **Untagged scheduling** changes only on a day where a tagged task needs displacement room. Then exactly
    the displaced task(s) move, with a `displaced_by_daily_until_done` rejection row in the `PLACEMENT_`
    trace. They stay candidates for later days of the same run.
+
+## Fix loop 1: red-team `REDTEAM-email-autotask-journey-1.md` (5 BREAKS + RT-15)
+
+Coordinator decisions taken as given. Rebased onto origin head 43435d72 first.
+
+| RT | Fix | Test(s) | Mutation (named test) | Outcome |
+|---|---|---|---|---|
+| RT-1 over-eviction | planner gives back unneeded victims, highest-ranked first (minimal set) | RT-1 minimal eviction ([big 120, small 5], 20 free, T 30 -> evicted `[big]`, small kept) | give-back disabled | FIRED (control EQUIVALENT) |
+| RT-2 out-of-category window | tagged windows = `getPreferredWindows(...)` only (same rule as `validateTaskWindow` in batch-calendar-scheduler); any-active-window fallback removed | RT-2 planner + RT-2 wiring | fallback reinstated | FIRED (control EQUIVALENT) |
+| RT-3 eviction in an unusable window | displacement only inside the tagged task's windows; otherwise `daily_until_done_no_room` row, nothing evicted | RT-3 planner + RT-3 wiring | planner may evict in any window | FIRED (control EQUIVALENT) |
+| RT-14 title dedup drops tagged twin | `passesCrossDayTitleFilter` (tagged exempt from `scheduledTitles`); `sameDayTitleDedup` (tagged beats untagged twin; tagged-vs-tagged drop gets a `daily_until_done_title_duplicate` row); untagged-only identical to the old rule (500 randomised cases) | 4 RT-14 tests + RT-14 wiring | (a) tagged no longer beats twin, (b) cross-day exemption removed, (c) tagged twin dropped silently | all FIRED (control EQUIVALENT) |
+| RT-16 cap bypass | `admitUnderAssignmentCap`: a tagged Tier B/C assignment at the cap is turned away (cap row only if not already written) and never reaches the planner; a placed assignment increments `dailyAssignmentCount` | 2 RT-16 tests + RT-16 wiring | (a) helper ignores cap, (b) planner fed all tagged tasks | both FIRED (control EQUIVALENT) |
+| RT-15 silent no-capacity day | after the unchanged `weekResults[...] = { scheduled: 0, reason: 'no_capacity' }` line: a read-only query for exactly-tagged, unscheduled, not parking-lot / work-session tasks; `noRoomRejections` rows in a `PLACEMENT_<day>` trace and `weekResults[day].dailyUntilDoneNoRoom`; wrapped in try/catch | RT-15 only + RT-15 wiring | (a) rows for untagged too, (b) trace write removed | both FIRED (control EQUIVALENT) |
+
+- Unit and wiring tests: 40/40 (UD-1..25 plus 15 RT tests). Full `npm test`: **tests 925, pass 925, fail 0, exit 0**.
+- **Three existing exact-count guards were RAISED, not lowered**, each with a comment naming the new site:
+  - `per-day-rebuild.test.ts` PD-5: `.or(unscheduledOrPending())` 3 -> 4 (RT-15 listing query);
+  - `scheduling-caps.test.ts` AC-P2-1b: `resolveCategoryDailyCap(` 3 -> 4 (RT-16 admission). The new call
+    uses the guarded `targetDayOfWeek === 0 || targetDayOfWeek === 6` weekend form;
+  - `work-session-pass.test.ts` WIRE-1: `.not('tags','cs','{work-session}')` 4 -> 5 (RT-15 listing query).
+- `undef-check`: 0 new undefined symbols. Both files parse with `stripTypeScriptTypes`. There is no Deno typecheck.
+- D-7 and UD-9 guards stay green. On a day with no tagged candidate, the STEP 4 decisions are unchanged:
+  title dedup reduces to the old rule (randomised equivalence test), and the pass is skipped.
+  **One new cost on untagged days:** a no-capacity day now runs one extra read-only query (RT-15).
+- RT-15's listing uses PostgREST `contains` (`cs`) for the tag. Its exactness is documentation
+  knowledge (G-4), and `noRoomRejections` re-checks each row in JS with exact `===`, so a stray
+  case-variant can never produce a row.
+
+### Still NOT REACHED
+- Live D-3 check: a `Test-` task over 3 nightly runs. It needs merge, deploy and 3 nights.
+- The STEP 4 block is still covered only by source-structure tests plus pure-helper tests. It has not
+  been executed end to end; there is no Deno or Supabase runtime here.

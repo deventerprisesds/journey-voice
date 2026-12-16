@@ -1469,7 +1469,7 @@ async function buildSchedules(req: Request): Promise<Response> {
             // RT-16: a tagged Tier B/C assignment gets no bypass of the per-day assignment cap.
             const capAdmission = admitUnderAssignmentCap(untilDoneToPlace, dailyAssignmentCount[targetISO] || 0, (t) => {
               if (!(t as any).assignment_id || (assignmentTier[t.id] || 'C') === 'A') return null;
-              return resolveCategoryDailyCap(config, t.category, isWeekend, { fallback: MAX_ASSIGNMENTS_PER_DAY });
+              return resolveCategoryDailyCap(config, t.category, targetDayOfWeek === 0 || targetDayOfWeek === 6, { fallback: MAX_ASSIGNMENTS_PER_DAY });
             });
             for (const { item, cap } of capAdmission.turnedAway) {
               const already = dayRejections.some((r) => r.taskId === item.id && String(r.reason).startsWith('assignment_cap_'));
