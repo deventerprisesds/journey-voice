@@ -4,7 +4,10 @@ import { nightlySetting, skipNightlyRun } from '../_shared/nightly-switch.ts';
 import { freesSlot as frees_slot } from '../_shared/done-slot.ts';
 import { runsInBackground } from '../_shared/builder-background.ts';
 import { pendingIdsForDay, restorableRows } from "../_shared/per-day-rebuild.ts";
-import { isArchiveExempt, isDailyUntilDone, planDailyPlacement } from '../_shared/until-done-tags.ts';
+import {
+  isArchiveExempt, isDailyUntilDone, planDailyPlacement,
+  passesCrossDayTitleFilter, sameDayTitleDedup, admitUnderAssignmentCap,
+} from '../_shared/until-done-tags.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
   DEFAULT_TIME_WINDOWS,
@@ -1118,9 +1121,8 @@ async function buildSchedules(req: Request): Promise<Response> {
           const priorityWeight: Record<string, number> = { URGENT: 4, HIGH: 3, MEDIUM: 2, LOW: 1 };
           
           // Same-day title dedup: normalize and keep highest-scored only
-          const seenTitlesThisDay = new Set<string>();
           const scoredCandidates = candidates
-            .filter(t => !scheduledTitles.has(t.title)) // Cross-day dedup by title
+            .filter(t => passesCrossDayTitleFilter(t as any, scheduledTitles)) // Cross-day dedup by title (RT-14: daily-until-done exempt)
             .map(task => {
               let score = priorityWeight[task.priority] || 1;
 
@@ -1269,12 +1271,9 @@ async function buildSchedules(req: Request): Promise<Response> {
           );
 
           // Same-day title dedup: keep highest-scored instance only
-          const dedupedCandidates = scoredCandidates.filter(task => {
-            const normalizedTitle = task.title.toLowerCase().trim();
-            if (seenTitlesThisDay.has(normalizedTitle)) return false;
-            seenTitlesThisDay.add(normalizedTitle);
-            return true;
-          });
+          // (lower-case + trim; RT-14: a daily-until-done task beats its untagged twin; untagged-only = old rule)
+          const titleDedup = sameDayTitleDedup(scoredCandidates);
+          const dedupedCandidates = titleDedup.kept;
 
           const selectedCandidates: typeof scoredCandidates = [];
           const windowRemaining = { ...Object.fromEntries(
@@ -1287,6 +1286,12 @@ async function buildSchedules(req: Request): Promise<Response> {
           const dayRejections: Array<Record<string, unknown>> = [];
           const dayKeywordOverrides: Array<Record<string, unknown>> = [];
           const deferredAssignmentsToday: Array<{ id: string; tier: 'B' | 'C' }> = [];
+          for (const d of titleDedup.droppedTagged) {
+            dayRejections.push({
+              taskId: d.id, title: d.title, category: d.category, score: d.score,
+              reason: 'daily_until_done_title_duplicate',
+            });
+          }
 
           for (const task of dedupedCandidates) {
             const duration = task.estimate_minutes ||
@@ -1437,15 +1442,30 @@ async function buildSchedules(req: Request): Promise<Response> {
           if (untilDoneToPlace.length > 0) {
             const durationOf = (t: any) => t.estimate_minutes || categoryMappings[t.category]?.estimatedDuration || 60;
             const windowOf = new Map(dayPlacements.map((p) => [p.taskId as string, (p.window as string) ?? null]));
+            // RT-16: a tagged Tier B/C assignment gets no bypass of the per-day assignment cap.
+            const capAdmission = admitUnderAssignmentCap(untilDoneToPlace, dailyAssignmentCount[targetISO] || 0, (t) => {
+              if (!(t as any).assignment_id || (assignmentTier[t.id] || 'C') === 'A') return null;
+              return resolveCategoryDailyCap(config, t.category, isWeekend, { fallback: MAX_ASSIGNMENTS_PER_DAY });
+            });
+            for (const { item, cap } of capAdmission.turnedAway) {
+              const already = dayRejections.some((r) => r.taskId === item.id && String(r.reason).startsWith('assignment_cap_'));
+              if (!already) {
+                dayRejections.push({
+                  taskId: item.id, title: item.title, category: item.category,
+                  score: item.score, duration: durationOf(item),
+                  reason: `assignment_cap_${cap}_per_day`,
+                });
+              }
+            }
             const udPlan = planDailyPlacement({
-              tagged: untilDoneToPlace.map((t) => {
-                const pref = getPreferredWindows(t.category, categoryMappings, activeWindowNames);
-                return {
-                  id: t.id,
-                  duration: durationOf(t),
-                  windows: [...pref, ...activeWindowNames.filter((w) => !pref.includes(w))],
-                };
-              }),
+              // RT-2 / RT-3: ONLY the windows the task's category allows (getPreferredWindows is the same
+              // rule batch-calendar-scheduler's validateTaskWindow enforces), so placement and any
+              // displacement happen only where the scheduler will accept the task.
+              tagged: capAdmission.admitted.map((t) => ({
+                id: t.id,
+                duration: durationOf(t),
+                windows: getPreferredWindows(t.category, categoryMappings, activeWindowNames),
+              })),
               selected: selectedCandidates.map((t) => {
                 const tr = (t as any).assignment_id ? (assignmentTier[t.id] || 'C') : null;
                 return {
@@ -1477,6 +1497,9 @@ async function buildSchedules(req: Request): Promise<Response> {
             for (const p of udPlan.placed) {
               const t = untilDoneToPlace.find((c) => c.id === p.id)!;
               selectedCandidates.push(t);
+              if ((t as any).assignment_id) {
+                dailyAssignmentCount[targetISO] = (dailyAssignmentCount[targetISO] || 0) + 1;
+              }
               dayPlacements.push({
                 taskId: t.id, title: t.title, category: t.category,
                 score: t.score, duration: durationOf(t), window: p.window,
@@ -1489,9 +1512,9 @@ async function buildSchedules(req: Request): Promise<Response> {
               dayRejections.push({
                 taskId: t.id, title: t.title, category: t.category,
                 score: t.score, duration: durationOf(t),
-                reason: 'daily_until_done_no_displaceable_room',
+                reason: 'daily_until_done_no_room',
               });
-              console.log(`    ⚠️ daily-until-done "${t.title}" found no displaceable room on ${targetISO}`);
+              console.log(`    ⚠️ daily-until-done "${t.title}" found no room in its allowed windows on ${targetISO}`);
             }
           }
 

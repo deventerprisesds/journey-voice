@@ -17,6 +17,9 @@ import {
   isArchiveExempt,
   isDailyUntilDone,
   planDailyPlacement,
+  passesCrossDayTitleFilter,
+  sameDayTitleDedup,
+  admitUnderAssignmentCap,
 } from './until-done-tags.ts';
 
 const src = readFileSync(new URL('../nightly-schedule-builder/index.ts', import.meta.url), 'utf8');
@@ -178,9 +181,9 @@ describe('UD daily placement planner (D-3, D-4)', () => {
       windowRemaining: { morning: 0 },
     });
     assert.deepEqual(plan.evicted, []);
-    assert.deepEqual(plan.unplaced, [{ id: 'T', reason: 'no_displaceable_room' }]);
+    assert.deepEqual(plan.unplaced, [{ id: 'T', reason: 'no_room' }]);
     const empty = planDailyPlacement({ tagged: [{ id: 'T', duration: 30, windows: ['morning'] }], selected: [], windowRemaining: { morning: 0 } });
-    assert.deepEqual(empty.unplaced, [{ id: 'T', reason: 'no_displaceable_room' }]);
+    assert.deepEqual(empty.unplaced, [{ id: 'T', reason: 'no_room' }]);
   });
   it('UD-17 a candidate in a window the tagged task may not use is never displaced', () => {
     const plan = planDailyPlacement({
@@ -202,7 +205,7 @@ describe('UD daily placement planner (D-3, D-4)', () => {
     });
     assert.deepEqual(plan.placed.map((p) => p.id), ['T1']);
     assert.deepEqual(plan.evicted, ['u']);
-    assert.deepEqual(plan.unplaced, [{ id: 'T2', reason: 'no_displaceable_room' }]);
+    assert.deepEqual(plan.unplaced, [{ id: 'T2', reason: 'no_room' }]);
   });
   it('UD-19 D-4: the plan carries only id / window / displaced — no priority or is_priority', () => {
     const plan = planDailyPlacement({
@@ -257,5 +260,132 @@ describe('UD daily placement wiring in STEP 4 (D-3, D-4, D-7)', () => {
   });
   it('UD-25 Tier A/B assignments are protected from displacement', () => {
     assert.match(udBlock, /protected: tr === 'A' \|\| tr === 'B'/);
+  });
+});
+
+// ---- Red-team fix loop 1 (docs/qc-evidence/REDTEAM-email-autotask-journey-1.md) ----
+const udBlockOf = () => {
+  const s4 = src.indexOf('STEP 4: SCORE and FILL');
+  const ud = src.indexOf('DAILY-UNTIL-DONE (D-3', s4);
+  return src.slice(ud, src.indexOf('`PLACEMENT_${targetISO}`', ud));
+};
+
+describe('RT fixes: planner', () => {
+  it('RT-1 minimal eviction: [big 120, small 5], 20 free, tagged 30 -> only big evicted, small kept', () => {
+    const plan = planDailyPlacement({
+      tagged: [{ id: 'T', duration: 30, windows: ['w'] }],
+      selected: [
+        { id: 'big', duration: 120, window: 'w', tagged: false },
+        { id: 'small', duration: 5, window: 'w', tagged: false },
+      ],
+      windowRemaining: { w: 20 },
+    });
+    assert.deepEqual(plan.evicted, ['big']);
+    assert.deepEqual(plan.placed, [{ id: 'T', window: 'w', displaced: ['big'] }]);
+    assert.deepEqual(plan.windowRemaining, { w: 110 });
+  });
+  it('RT-2 full preferred window + free out-of-category window: displaces in the preferred window', () => {
+    // index.ts passes ONLY the category-allowed windows; `other` is not one of them.
+    const plan = planDailyPlacement({
+      tagged: [{ id: 'T', duration: 30, windows: ['pref'] }],
+      selected: [{ id: 'u', duration: 60, window: 'pref', tagged: false }],
+      windowRemaining: { pref: 0, other: 240 },
+    });
+    assert.deepEqual(plan.placed, [{ id: 'T', window: 'pref', displaced: ['u'] }]);
+    assert.equal(plan.windowRemaining.other, 240, 'the out-of-category window is untouched');
+  });
+  it('RT-3 nothing is evicted from a window the category cannot use', () => {
+    const plan = planDailyPlacement({
+      tagged: [{ id: 'T', duration: 30, windows: ['pref'] }],
+      selected: [
+        { id: 'taggedInPref', duration: 60, window: 'pref', tagged: true },
+        { id: 'untaggedOther', duration: 60, window: 'other', tagged: false },
+      ],
+      windowRemaining: { pref: 0, other: 0 },
+    });
+    assert.deepEqual(plan.evicted, []);
+    assert.deepEqual(plan.unplaced, [{ id: 'T', reason: 'no_room' }]);
+  });
+});
+
+describe('RT fixes: wiring in index.ts', () => {
+  it('RT-2 tagged windows are exactly the category-allowed list (no any-active-window fallback)', () => {
+    const b = udBlockOf();
+    assert.match(b, /windows: getPreferredWindows\(t\.category, categoryMappings, activeWindowNames\),/);
+    assert.doesNotMatch(b, /activeWindowNames\.filter/);
+  });
+  it('RT-3 no allowed room -> explicit daily_until_done_no_room row, nothing evicted for it', () => {
+    assert.match(udBlockOf(), /reason: 'daily_until_done_no_room'/);
+  });
+  it('RT-14 both title-dedup stages go through the tagged-aware helpers', () => {
+    assert.match(src, /\.filter\(t => passesCrossDayTitleFilter\(t as any, scheduledTitles\)\)/);
+    assert.match(src, /const titleDedup = sameDayTitleDedup\(scoredCandidates\);\s*\n\s*const dedupedCandidates = titleDedup\.kept;/);
+    assert.match(src, /for \(const d of titleDedup\.droppedTagged\) \{[\s\S]{0,200}reason: 'daily_until_done_title_duplicate'/);
+    assert.doesNotMatch(src, /seenTitlesThisDay/);
+  });
+  it('RT-16 the planner only sees cap-admitted tasks, and a placed assignment counts against the cap', () => {
+    const b = udBlockOf();
+    assert.match(b, /admitUnderAssignmentCap\(untilDoneToPlace, dailyAssignmentCount\[targetISO\] \|\| 0,/);
+    assert.match(b, /tagged: capAdmission\.admitted\.map\(/);
+    assert.match(b, /selectedCandidates\.push\(t\);\s*\n\s*if \(\(t as any\)\.assignment_id\) \{\s*\n\s*dailyAssignmentCount\[targetISO\] = \(dailyAssignmentCount\[targetISO\] \|\| 0\) \+ 1;/);
+  });
+});
+
+describe('RT fixes: title dedup (RT-14)', () => {
+  const tg = (id: string, title: string) => ({ id, title, tags: ['daily-until-done'] });
+  const un = (id: string, title: string) => ({ id, title, tags: [] as string[] });
+  it('RT-14 a tagged task beats its higher-ranked untagged same-day twin (case/space-insensitive)', () => {
+    const r = sameDayTitleDedup([un('u', 'Approve timesheet'), un('x', 'Other'), tg('t', ' approve TIMESHEET')]);
+    assert.deepEqual(r.kept.map((k) => k.id), ['x', 't']);
+    assert.deepEqual(r.droppedTagged, []);
+  });
+  it('RT-14 a tagged twin of an earlier tagged task is reported, not dropped silently', () => {
+    const r = sameDayTitleDedup([tg('t1', 'Submit expenses'), tg('t2', 'submit expenses ')]);
+    assert.deepEqual(r.kept.map((k) => k.id), ['t1']);
+    assert.deepEqual(r.droppedTagged.map((k) => k.id), ['t2']);
+  });
+  it('RT-14 cross-day: a tagged task is not dropped because its title was scheduled earlier this run', () => {
+    const scheduled = new Set(['Approve timesheet']);
+    assert.equal(passesCrossDayTitleFilter(tg('t', 'Approve timesheet'), scheduled), true);
+    assert.equal(passesCrossDayTitleFilter(un('u', 'Approve timesheet'), scheduled), false);
+    assert.equal(passesCrossDayTitleFilter(un('u', 'Something else'), scheduled), true);
+  });
+  it('RT-14 untagged-vs-untagged dedup is identical to the old inline rule (randomised, 500 cases)', () => {
+    const oldRule = (ranked: Array<{ title: string }>) => {
+      const seen = new Set<string>();
+      return ranked.filter((t) => {
+        const n = t.title.toLowerCase().trim();
+        if (seen.has(n)) return false;
+        seen.add(n);
+        return true;
+      });
+    };
+    const pool = ['A', 'a', ' a ', 'B', 'b ', 'C', 'Daily-Until-Done', 'x'];
+    let seed = 7;
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
+    for (let n = 0; n < 500; n++) {
+      const ranked = Array.from({ length: Math.floor(rnd() * 8) }, (_, i) => ({
+        id: `i${i}`,
+        title: pool[Math.floor(rnd() * pool.length)],
+        tags: rnd() < 0.3 ? ['Daily-Until-Done'] : rnd() < 0.5 ? null : ['email'],
+      }));
+      const r = sameDayTitleDedup(ranked);
+      assert.deepEqual(r.kept, oldRule(ranked));
+      assert.deepEqual(r.droppedTagged, []);
+    }
+  });
+});
+
+describe('RT fixes: assignment cap (RT-16)', () => {
+  it('RT-16 a tagged Tier B/C assignment at the cap is turned away, not force-placed', () => {
+    const r = admitUnderAssignmentCap([{ id: 'asg' }], 2, () => 2);
+    assert.deepEqual(r.admitted, []);
+    assert.deepEqual(r.turnedAway, [{ item: { id: 'asg' }, cap: 2 }]);
+  });
+  it('RT-16 admission counts each admitted capped item; uncapped items always pass', () => {
+    const items = [{ id: 'a1', c: 2 }, { id: 'plain', c: null }, { id: 'a2', c: 2 }];
+    const r = admitUnderAssignmentCap(items, 1, (t) => t.c);
+    assert.deepEqual(r.admitted.map((t) => t.id), ['a1', 'plain']);
+    assert.deepEqual(r.turnedAway.map((t) => t.item.id), ['a2']);
   });
 });

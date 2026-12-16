@@ -63,7 +63,7 @@ export interface DailyPlacementPlan {
   placed: Array<{ id: string; window: string; displaced: string[] }>;
   /** Untagged candidates removed from the day, in the order they were displaced. */
   evicted: string[];
-  unplaced: Array<{ id: string; reason: 'no_displaceable_room' }>;
+  unplaced: Array<{ id: string; reason: 'no_room' }>;
   windowRemaining: Record<string, number>;
 }
 
@@ -114,6 +114,14 @@ export function planDailyPlacement(input: {
         room += c.duration;
       }
       if (room < t.duration) continue;
+      // RT-1: minimal set. Victims were gathered lowest-ranked first, so the last one is the
+      // highest-ranked. Give back (re-admit) every victim whose removal is not needed, highest first.
+      for (let k = victims.length - 1; k >= 0; k--) {
+        if (room - victims[k].duration >= t.duration) {
+          room -= victims[k].duration;
+          victims.splice(k, 1);
+        }
+      }
       for (const v of victims) {
         pool.splice(pool.indexOf(v), 1);
         evicted.push(v.id);
@@ -125,8 +133,77 @@ export function planDailyPlacement(input: {
       break;
     }
 
-    if (!done) unplaced.push({ id: t.id, reason: 'no_displaceable_room' });
+    if (!done) unplaced.push({ id: t.id, reason: 'no_room' });
   }
 
   return { placed, evicted, unplaced, windowRemaining: remaining };
+}
+
+/**
+ * RT-14, cross-day title dedup (STEP 4 `scheduledTitles`): a `daily-until-done` task is never
+ * dropped because something with the same title was already scheduled this run. An untagged task
+ * is decided exactly as before.
+ */
+export function passesCrossDayTitleFilter(
+  task: { title: string; tags?: unknown },
+  scheduledTitles: ReadonlySet<string>,
+): boolean {
+  return isDailyUntilDone(task.tags) || !scheduledTitles.has(task.title);
+}
+
+/**
+ * RT-14, same-day title dedup (STEP 4 `seenTitlesThisDay`, lower-case + trim). Input in rank order.
+ * With no tagged task this is exactly the old rule: the first instance of a title wins. When a tagged
+ * task shares a title with an untagged one, the TAGGED one is kept wherever it ranks. A tagged task
+ * dropped as the twin of an earlier tagged one is returned in `droppedTagged` so it gets a rejection row.
+ */
+export function sameDayTitleDedup<T extends { title: string; tags?: unknown }>(
+  ranked: T[],
+): { kept: T[]; droppedTagged: T[] } {
+  const norm = (t: T) => t.title.toLowerCase().trim();
+  const taggedTitles = new Set(ranked.filter((t) => isDailyUntilDone(t.tags)).map(norm));
+  const seen = new Set<string>();
+  const kept: T[] = [];
+  const droppedTagged: T[] = [];
+  for (const t of ranked) {
+    const n = norm(t);
+    const tagged = isDailyUntilDone(t.tags);
+    if (!tagged && taggedTitles.has(n)) continue;
+    if (seen.has(n)) {
+      if (tagged) droppedTagged.push(t);
+      continue;
+    }
+    seen.add(n);
+    kept.push(t);
+  }
+  return { kept, droppedTagged };
+}
+
+/**
+ * RT-16: tagged assignments get no bypass of the per-day assignment cap. `capOf` returns the cap for a
+ * capped item (a Tier B/C assignment) or null for an uncapped one (not an assignment, or Tier A).
+ * Items are admitted in rank order while the running count stays under each item's cap.
+ */
+export function admitUnderAssignmentCap<T>(
+  ranked: T[],
+  placedToday: number,
+  capOf: (t: T) => number | null,
+): { admitted: T[]; turnedAway: Array<{ item: T; cap: number }> } {
+  let count = placedToday;
+  const admitted: T[] = [];
+  const turnedAway: Array<{ item: T; cap: number }> = [];
+  for (const t of ranked) {
+    const cap = capOf(t);
+    if (cap === null) {
+      admitted.push(t);
+      continue;
+    }
+    if (count >= cap) {
+      turnedAway.push({ item: t, cap });
+      continue;
+    }
+    count++;
+    admitted.push(t);
+  }
+  return { admitted, turnedAway };
 }
