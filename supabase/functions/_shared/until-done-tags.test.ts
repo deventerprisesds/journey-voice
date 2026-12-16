@@ -285,6 +285,18 @@ describe('RT fixes: planner', () => {
     assert.deepEqual(plan.placed, [{ id: 'T', window: 'w', displaced: ['big'] }]);
     assert.deepEqual(plan.windowRemaining, { w: 110 });
   });
+  it('RT-1 exact fit: [big 25, small 5], 5 free, tagged 30 -> only big evicted, remaining 0 (verifier loop 1 gap)', () => {
+    const plan = planDailyPlacement({
+      tagged: [{ id: 'T', duration: 30, windows: ['w'] }],
+      selected: [
+        { id: 'big', duration: 25, window: 'w', tagged: false },
+        { id: 'small', duration: 5, window: 'w', tagged: false },
+      ],
+      windowRemaining: { w: 5 },
+    });
+    assert.deepEqual(plan.evicted, ['big']);
+    assert.deepEqual(plan.windowRemaining, { w: 0 });
+  });
   it('RT-2 full preferred window + free out-of-category window: displaces in the preferred window', () => {
     // index.ts passes ONLY the category-allowed windows; `other` is not one of them.
     const plan = planDailyPlacement({
