@@ -4,6 +4,7 @@ import { nightlySetting, skipNightlyRun } from '../_shared/nightly-switch.ts';
 import { freesSlot as frees_slot } from '../_shared/done-slot.ts';
 import { runsInBackground } from '../_shared/builder-background.ts';
 import { pendingIdsForDay, restorableRows } from "../_shared/per-day-rebuild.ts";
+import { isArchiveExempt, isDailyUntilDone, planDailyPlacement } from '../_shared/until-done-tags.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 import {
   DEFAULT_TIME_WINDOWS,
@@ -573,7 +574,7 @@ async function buildSchedules(req: Request): Promise<Response> {
         
         const { data: staleTasks, error: staleError } = await supabase
           .from('tasks')
-          .select('id, title, pushed_count, due_date, category, is_priority, priority')
+          .select('id, title, pushed_count, due_date, category, is_priority, priority, tags')
           .eq('user_id', userId)
           .not('status', 'eq', 'DONE')
           .is('completed_at', null)
@@ -583,6 +584,11 @@ async function buildSchedules(req: Request): Promise<Response> {
         let archivedStaleCount = 0;
         if (!staleError && staleTasks && staleTasks.length > 0) {
           for (const stale of staleTasks) {
+            // daily-until-done / keep-until-done (exact tag) are closed only by the owner (D-2, Q-4).
+            if (isArchiveExempt((stale as any).tags)) {
+              console.log(`  🛡️ Kept until-done task (not archived): "${stale.title}" (pushed ×${stale.pushed_count}, due ${stale.due_date})`);
+              continue;
+            }
             // Never auto-complete important work — old ≠ unimportant. Priority-lane and
             // HIGH/URGENT tasks stay visible (they surface in the overdue/priority views)
             // instead of being silently archived to DONE and lost.
@@ -620,7 +626,7 @@ async function buildSchedules(req: Request): Promise<Response> {
         // ==========================================
         const { data: staleEduTasks, error: staleEduError } = await supabase
           .from('tasks')
-          .select('id, title, due_date, category, assignment_id')
+          .select('id, title, due_date, category, assignment_id, tags')
           .eq('user_id', userId)
           .in('category', ['EDUCATION', 'PROF_EDUCATION'])
           .not('status', 'eq', 'DONE')
@@ -631,6 +637,11 @@ async function buildSchedules(req: Request): Promise<Response> {
         let archivedEduCount = 0;
         if (!staleEduError && staleEduTasks && staleEduTasks.length > 0) {
           for (const stale of staleEduTasks) {
+            // A training task tagged keep-until-done (or daily-until-done) is closed only by the owner (Q-4).
+            if (isArchiveExempt((stale as any).tags)) {
+              console.log(`  🛡️ Kept until-done education task (not archived): "${stale.title}" (due ${stale.due_date})`);
+              continue;
+            }
             const { error: archError } = await supabase
               .from('tasks')
               .update({
@@ -1088,7 +1099,7 @@ async function buildSchedules(req: Request): Promise<Response> {
 
           const { data: candidates } = await supabase
             .from('tasks')
-            .select('id, title, category, priority, estimate_minutes, due_date, pushed_count, status, assignment_id, is_priority, priority_rank, created_at')
+            .select('id, title, category, priority, estimate_minutes, due_date, pushed_count, status, assignment_id, is_priority, priority_rank, created_at, tags')
             .in('id', allCandidateIds)
             .not('status', 'in', '("DONE","BLOCKED")')
             .not('title', 'ilike', '%Test Task%')
@@ -1412,6 +1423,76 @@ async function buildSchedules(req: Request): Promise<Response> {
 
             const totalRemaining = Object.values(windowRemaining).reduce((s, v) => s + v, 0);
             if (totalRemaining <= 0) break;
+          }
+
+          // DAILY-UNTIL-DONE (D-3, owner Q-5 = a slot every day): a not-DONE task tagged exactly
+          // `daily-until-done` that the fill above did not select still gets this day — not first, its
+          // rank and priority are untouched (D-4). On a full day it displaces the lowest-ranked untagged,
+          // unprotected candidate in a window it may use; events and fixed-time tasks are already-used
+          // capacity, never candidates, so they are never moved. No tagged candidate = no-op, so untagged
+          // days decide exactly as before (D-7).
+          const untilDoneToPlace = dedupedCandidates.filter(
+            (t) => isDailyUntilDone((t as any).tags) && !selectedCandidates.includes(t),
+          );
+          if (untilDoneToPlace.length > 0) {
+            const durationOf = (t: any) => t.estimate_minutes || categoryMappings[t.category]?.estimatedDuration || 60;
+            const windowOf = new Map(dayPlacements.map((p) => [p.taskId as string, (p.window as string) ?? null]));
+            const udPlan = planDailyPlacement({
+              tagged: untilDoneToPlace.map((t) => {
+                const pref = getPreferredWindows(t.category, categoryMappings, activeWindowNames);
+                return {
+                  id: t.id,
+                  duration: durationOf(t),
+                  windows: [...pref, ...activeWindowNames.filter((w) => !pref.includes(w))],
+                };
+              }),
+              selected: selectedCandidates.map((t) => {
+                const tr = (t as any).assignment_id ? (assignmentTier[t.id] || 'C') : null;
+                return {
+                  id: t.id,
+                  duration: durationOf(t),
+                  window: windowOf.get(t.id) ?? null,
+                  tagged: isDailyUntilDone((t as any).tags),
+                  protected: tr === 'A' || tr === 'B',
+                };
+              }),
+              windowRemaining,
+            });
+            Object.assign(windowRemaining, udPlan.windowRemaining);
+            for (const evId of udPlan.evicted) {
+              const i = selectedCandidates.findIndex((c) => c.id === evId);
+              if (i < 0) continue;
+              const [ev] = selectedCandidates.splice(i, 1);
+              const pi = dayPlacements.findIndex((p) => p.taskId === evId);
+              if (pi >= 0) dayPlacements.splice(pi, 1);
+              if ((ev as any).assignment_id) {
+                dailyAssignmentCount[targetISO] = Math.max(0, (dailyAssignmentCount[targetISO] || 1) - 1);
+              }
+              dayRejections.push({
+                taskId: ev.id, title: ev.title, category: ev.category,
+                score: ev.score, duration: durationOf(ev),
+                reason: 'displaced_by_daily_until_done',
+              });
+            }
+            for (const p of udPlan.placed) {
+              const t = untilDoneToPlace.find((c) => c.id === p.id)!;
+              selectedCandidates.push(t);
+              dayPlacements.push({
+                taskId: t.id, title: t.title, category: t.category,
+                score: t.score, duration: durationOf(t), window: p.window,
+                dailyUntilDone: true, displaced: p.displaced,
+              });
+              console.log(`    📌 daily-until-done "${t.title}" placed in ${p.window}${p.displaced.length ? ` (displaced ${p.displaced.length})` : ''}`);
+            }
+            for (const u of udPlan.unplaced) {
+              const t = untilDoneToPlace.find((c) => c.id === u.id)!;
+              dayRejections.push({
+                taskId: t.id, title: t.title, category: t.category,
+                score: t.score, duration: durationOf(t),
+                reason: 'daily_until_done_no_displaceable_room',
+              });
+              console.log(`    ⚠️ daily-until-done "${t.title}" found no displaceable room on ${targetISO}`);
+            }
           }
 
           pushStep(
