@@ -14,6 +14,7 @@ import { loadOwedReplies, type OwedReplies } from "../_shared/digest-source-owed
 import { batchLine } from "./batch-line.ts";
 import { localDateToUtcBounds } from "../_shared/timezone.ts";
 import { DEADLINE_REMINDER_TYPE, deliveryChannelsFor, wantsChat, nagPushFailed, nagEmailFailed, nagDeliveredUpdate, nagHuddleAlarmBody } from "../_shared/deadline-reminders.ts";
+import { meetingRecordPushFields } from "../_shared/meeting-record-link.ts";
 
 // Notification types that become the phone's full-screen alarm (channel `calendar_events`).
 // `deadline_reminder` (the hourly "time card" nag) is an alarm too, but NOT a task_start_* type, so the
@@ -988,6 +989,9 @@ serve(async (req) => {
                   notificationId: batchNotifications[0].id,
                   tag: `n-${batchNotifications[0].id}`,
                   deepLink: alarmDeepLink(batchNotifications[0].task_id),
+                  // MEETING alarms only: a Huddle record link (recordPath/recordUrl/recordPackage). Empty for
+                  // every other type, so their payloads are unchanged (ACT:alarm-record-link).
+                  ...meetingRecordPushFields(batchNotifications[0]),
                 } : {}),
               }
             }
