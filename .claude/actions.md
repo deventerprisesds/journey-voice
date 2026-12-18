@@ -6,6 +6,12 @@ the technical findings) and `.claude/accuracy-log.md` (wrong-first-answers).
 
 ---
 
+## ACT:owed-replies-briefing — "You still owe" in the window briefing email (2026-12-17/18)
+- **Ask (owner):** 2026-11-05 "a rich chat and email update on correspondences. if none are due i get nothing ... if 1+ ... who I still owe ... ability to dismiss"; 2026-12-17 chose option A ("A, go ahead and ship it"): ride the existing window briefing, not a new sender.
+- **Built:** `_shared/digest-source-owed-replies.ts` (POST Huddle `/api/public/owed-replies`, `JOURNEY_PROXY_TOKEN`, 5s timeout, null on any failure/empty), section in `notification-delivery/notification-body.ts` (text + HTML, escaped), wired in `notification-delivery/index.ts` for `window_*` calls only. Empty/unreachable => email byte-identical to before.
+- **Evidence:** PR #151 squash `cfffcce0`; `npm test` 948/948 (new `src/utils/owedReplies.test.ts` 22/22); CI Tests + symbols guard + parse green; mutate.sh FIRED (control EQUIVALENT) x3 (empty-omits, thrown->null, non-200->null); Deploy Supabase Functions run 50218538215 success (all 53 functions, `_shared` changed). Huddle side: deventerpriseds-org/huddle-extension-app#364 (`41552176`, deploy run 50218178070 success; endpoint answers 401 without the token). Build log: `docs/qc-evidence/BUILD-owed-replies-briefing.md`.
+- **Status:** merged + deployed; NOT yet seen by the owner — first real check is the next window email (8am 2026-12-18). Pending owner call: dismiss the 67 owed emails older than 14 days (Huddle ledger).
+
 ## ACT:execute-tool-caller-auth — close the open execute-tool hole (2026-12-12)
 - **Ask:** owner, 2026-12-12, "Go with all is your recommendations" — one of which was "fix the open `execute-tool` hole now, as a separate fix", found while designing the EDS MCP hub (Claude/ChatGPT connector reaching journey + Nexus + Huddle).
 - **The hole:** `execute-tool` is `verify_jwt=false`, takes `userId` from the body, runs a service-role client. Anyone with the URL could run any tool (send email, call, delete tasks) as any user. Only `register_push_token` was gated.
