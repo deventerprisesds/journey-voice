@@ -15,6 +15,8 @@
 // script verbatim through buildCallContext -- it is the correct input for a voice agent, and
 // rewriting it for both would break the working channel to fix the broken one.
 
+import type { OwedReplies } from "../_shared/digest-source-owed-replies.ts";
+
 /** A task as the window fetchers return it. Only the fields this renderer reads are required. */
 export interface BriefingTask {
   title?: string | null;
@@ -66,6 +68,85 @@ export interface BriefingInput {
   /** The calendar read failed. Said plainly, so a failed read is never mistaken for a free day. */
   meetingsError?: string | null;
   timezone?: string;
+  /**
+   * The replies the owner still owes, from Huddle (owner-approved option A, 2026-12-18). Null /
+   * undefined / empty => the "You still owe" section is OMITTED and the output is byte-identical
+   * to the email without it.
+   */
+  owedReplies?: OwedReplies | null;
+  /** Clock for the owed section's "waiting 2d" ages. Defaults to the real time. */
+  now?: Date;
+}
+
+/** One rendered owed-reply line, shared by the text and HTML renderers so they cannot disagree. */
+export interface OwedRow {
+  who: string;
+  /** `"Subject"` in quotes, or `Teams chat` for a chat with no subject. */
+  what: string;
+  /** "2d" / "5h" / "40m", or null when Huddle sent no receivedAt. */
+  waited: string | null;
+  drafted: boolean;
+  /** Only an https link; anything else (javascript:, data:, ...) is dropped. */
+  draftLink: string | null;
+}
+
+export interface OwedSection {
+  heading: string;
+  rows: OwedRow[];
+  /** How many owed replies are NOT listed (Huddle caps items at 25; `total` is the true count). */
+  more: number;
+  footer: string;
+}
+
+export const OWED_FOOTER = "Anything you reply to drops off on its own. Dismiss the rest on Iris's card in Huddle.";
+
+function waitedLabel(iso: string | null, now: Date): string | null {
+  if (!iso) return null;
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return null;
+  const mins = Math.max(0, Math.floor((now.getTime() - t) / 60_000));
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.floor(hours / 24)}d`;
+}
+
+/**
+ * The "You still owe" model, or null when there is nothing to show -- THE GUARD that keeps the
+ * email unchanged when Huddle has nothing (or is unreachable): no heading, no "none".
+ */
+export function buildOwedSection(owed: OwedReplies | null | undefined, now: Date = new Date()): OwedSection | null {
+  if (!owed || !Array.isArray(owed.items) || owed.items.length === 0 || !(owed.total > 0)) return null;
+  const total = Math.max(owed.total, owed.items.length);
+  const rows: OwedRow[] = owed.items.map((it) => {
+    const who = String(it.fromName ?? '').trim() || String(it.fromAddress ?? '').trim() || '(unknown sender)';
+    const subject = String(it.subject ?? '').trim();
+    const what = subject ? `"${subject}"` : it.kind === 'chat' ? 'Teams chat' : '(no subject)';
+    const link = typeof it.draftWebLink === 'string' && /^https:\/\//i.test(it.draftWebLink.trim()) ? it.draftWebLink.trim() : null;
+    return { who, what, waited: waitedLabel(it.receivedAt ?? null, now), drafted: it.drafted === true, draftLink: it.drafted === true ? link : null };
+  });
+  return {
+    heading: `You still owe ${total} ${total === 1 ? 'reply' : 'replies'}`,
+    rows,
+    more: total - rows.length,
+    footer: OWED_FOOTER,
+  };
+}
+
+/** Plain-text lines of the section ([] when omitted). */
+function owedTextLines(input: BriefingInput): string[] {
+  const sec = buildOwedSection(input.owedReplies, input.now ?? new Date());
+  if (!sec) return [];
+  const lines = ['', `${sec.heading}:`];
+  for (const r of sec.rows) {
+    let l = `  ${r.who} — ${r.what}`;
+    if (r.waited) l += ` · waiting ${r.waited}`;
+    if (r.drafted) l += r.draftLink ? ` · draft saved — send it: ${r.draftLink}` : ' · draft saved — send it';
+    lines.push(l);
+  }
+  if (sec.more > 0) lines.push(`  …and ${sec.more} more.`);
+  lines.push(sec.footer);
+  return lines;
 }
 
 /**
@@ -341,6 +422,27 @@ export function renderBriefingHtml(input: BriefingInput & { dateLabel?: string }
     ? `<tr><td style="${font}padding:14px 28px 0;font-size:14px;color:#3e4c59;line-height:1.5;">${esc(guidance).replace(/\n/g, '<br>')}</td></tr>`
     : '';
 
+  // "You still owe" -- after the schedule, before the footer. '' when omitted, so the HTML is
+  // byte-identical to the email without it. Sender names/subjects are UNTRUSTED: every one escaped.
+  const owed = buildOwedSection(input.owedReplies, input.now ?? new Date());
+  const owedHtml = !owed ? '' :
+    `<tr><td style="padding:18px 28px 6px;">` +
+    `<div style="${font}font-size:17px;font-weight:700;color:#1e3a5f;">${esc(owed.heading)}</div>` +
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-top:6px;">` +
+    owed.rows.map((r) =>
+      `<tr><td valign="top" style="${font}padding:5px 12px 5px 0;font-size:14px;color:#1f2933;line-height:1.4;">` +
+      `<strong>${esc(r.who)}</strong> &mdash; ${esc(r.what)}` +
+      (r.drafted
+        ? ` &middot; ` + (r.draftLink
+          ? `<a href="${esc(r.draftLink)}" style="color:#2f5bb7;">draft saved &mdash; send it</a>`
+          : `draft saved &mdash; send it`)
+        : '') +
+      `</td><td valign="top" align="right" style="${font}padding:5px 0;font-size:13px;color:#5b6675;white-space:nowrap;">${r.waited ? `waiting ${esc(r.waited)}` : ''}</td></tr>`,
+    ).join('') +
+    (owed.more > 0 ? `<tr><td colspan="2" style="${font}padding:5px 0;font-size:13px;color:#5b6675;">&hellip;and ${owed.more} more.</td></tr>` : '') +
+    `</table>` +
+    `<div style="${font}font-size:12px;color:#7b8794;margin:8px 0 0;">${esc(owed.footer)}</div></td></tr>`;
+
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>` +
     `<body style="margin:0;padding:0;background:#f0f2f5;">` +
     `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f0f2f5;"><tr><td align="center" style="padding:24px 12px;">` +
@@ -350,6 +452,7 @@ export function renderBriefingHtml(input: BriefingInput & { dateLabel?: string }
     `<div style="font-size:22px;font-weight:700;margin-top:4px;">${esc(name)}</div></td></tr>` +
     summary + notice + guide +
     model.sections.map(sectionHtml).join('') +
+    owedHtml +
     `<tr><td style="${font}padding:18px 28px 22px;font-size:12px;color:#9aa5b1;border-top:1px solid #edf0f3;">Sent by TaskOS</td></tr>` +
     `</table></td></tr></table></body></html>`;
 }
@@ -418,6 +521,7 @@ export function renderBriefingBody(input: BriefingInput): string {
         }
       }
     }
+    parts.push(...owedTextLines(input));
     return parts.join('\n').trim();
   }
 
@@ -465,5 +569,6 @@ export function renderBriefingBody(input: BriefingInput): string {
     parts.push('', 'Nothing is scheduled for this window.');
   }
 
+  parts.push(...owedTextLines(input));
   return parts.join('\n').trim();
 }

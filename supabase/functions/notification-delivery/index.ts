@@ -10,6 +10,7 @@ import {
 import { renderScheduledCall, containsCallScript, CallScriptLeakError } from "../_shared/digest-content.ts";
 import { renderBriefingBody, renderBriefingHtml, nextDays } from "./notification-body.ts";
 import { irisWindowRequest } from "./iris-window.ts";
+import { loadOwedReplies, type OwedReplies } from "../_shared/digest-source-owed-replies.ts";
 import { batchLine } from "./batch-line.ts";
 import { localDateToUtcBounds } from "../_shared/timezone.ts";
 import { DEADLINE_REMINDER_TYPE, deliveryChannelsFor, wantsChat, nagPushFailed, nagEmailFailed, nagDeliveredUpdate, nagHuddleAlarmBody } from "../_shared/deadline-reminders.ts";
@@ -370,6 +371,23 @@ serve(async (req) => {
             console.error('📧 briefing day/week task fetch failed (falling back to the window list):', e);
           }
 
+          // "YOU STILL OWE" (owner-approved option A, 2026-12-18): replies the owner still owes,
+          // from Huddle. WINDOW calls only -- the same set Iris's window brief fires for below.
+          // Fully best-effort: loadOwedReplies returns null on no integration, no email, a 5s
+          // timeout, any Huddle error or an empty list, and the renderers then omit the section
+          // entirely (the email is byte-identical to one without it). The outer try is belt and
+          // braces so a profile-read throw can never cost the owner the briefing.
+          let briefingOwedReplies: OwedReplies | null = null;
+          if (String(callConfig.call_id || '').startsWith('window_')) {
+            try {
+              const { data: owedProf } = await supabaseClient
+                .from('profiles').select('email').eq('user_id', userId).maybeSingle();
+              briefingOwedReplies = await loadOwedReplies({ userEmail: owedProf?.email, timeZone: briefingTz });
+            } catch (e) {
+              console.error('📧 owed-replies fetch skipped:', e instanceof Error ? e.message : e);
+            }
+          }
+
           const briefingInput = {
             callName: callConfig.call_name || callNotification.title,
             context: callConfig.context || '',
@@ -386,6 +404,7 @@ serve(async (req) => {
               : null,
             meetingsError: briefingMeetingsError,
             timezone: briefingTz,
+            owedReplies: briefingOwedReplies,
           };
           let briefingBody = renderBriefingBody(briefingInput);
           // The same briefing as a rich HTML email (owner, 2026-10-15: "It should be a rich clean
