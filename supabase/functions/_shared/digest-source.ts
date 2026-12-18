@@ -76,3 +76,12 @@ export function resolveDigestSource(digest: DigestName, integrated: boolean): Di
 export const HUDDLE_STANDUP_URL_ENV = "HUDDLE_STANDUP_URL";
 export const HUDDLE_STANDUP_URL_DEFAULT =
   "https://icy-flower-0f415200f.7.azurestaticapps.net/api/public/run-standup";
+
+/**
+ * The replies the owner still owes (Huddle's `/api/public/owed-replies`), shown as the "You still
+ * owe" section of journey's window briefing email. Same shape and override convention as the
+ * stand-up endpoint above.
+ */
+export const HUDDLE_OWED_REPLIES_URL_ENV = "HUDDLE_OWED_REPLIES_URL";
+export const HUDDLE_OWED_REPLIES_URL_DEFAULT =
+  "https://icy-flower-0f415200f.7.azurestaticapps.net/api/public/owed-replies";
