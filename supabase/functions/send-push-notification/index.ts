@@ -3,6 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.39.3";
 import webpush from "npm:web-push@3.6.7";
 import { mintActionToken, mintTraceToken, isUuid } from "../_shared/action-token.ts";
 import { taskBelongsTo, mintCaller } from "../_shared/push-auth.ts";
+import { recordLinkFcmFields } from "../_shared/meeting-record-link.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -40,6 +41,10 @@ interface NotificationRequest {
     // swipe clears it. Huddle sets it on new-email alerts (2026-10-27: "the push should stick until I
     // dismiss"). Omitted → unchanged (tap clears, as before).
     sticky?: boolean | string;
+    // Opt-in: a Huddle "record this meeting" link on calendar_event_reminder alarms (ACT:alarm-record-link).
+    recordPath?: string;
+    recordUrl?: string;
+    recordPackage?: string;
     messageData?: {
       id: string;
       role: string;
@@ -251,6 +256,8 @@ serve(async (req) => {
       deepLink: data?.deepLink ?? '/',
       tag: data?.tag ?? data?.notificationId ?? 'fcm',
       ...(data?.sticky === true || data?.sticky === 'true' ? { sticky: 'true' } : {}),
+      // Meeting-alarm Record button (ACT:alarm-record-link): forwarded only when the caller set them.
+      ...recordLinkFcmFields(data as Record<string, unknown> | undefined),
     };
 
     // Phone alarm buttons (Done/Doing) authenticate with a signed single-task token carried in the
