@@ -85,6 +85,8 @@ var create_task_default = defineTool2({
     if (priority) payload.priority = priority.toUpperCase();
     if (due_date) payload.due_date = due_date;
     if (typeof is_priority === "boolean") payload.is_priority = is_priority;
+    // Traceability (owner 2026-12-20, task-origin.ts): created through the MCP connector.
+    payload.origin = { via: "mcp", input: title, at: new Date().toISOString() };
     const { data, error } = await client.from("tasks").insert(payload).select().single();
     if (error) return { content: [{ type: "text", text: error.message }], isError: true };
     return {

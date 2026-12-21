@@ -14,6 +14,7 @@
 
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { huddleOriginHint } from "../_shared/task-origin.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -151,7 +152,7 @@ serve(async (req) => {
   if (req.method === "POST" && path.endsWith("/tool")) {
     try {
       const body = await req.json().catch(() => ({}));
-      const { toolName, args, caller } = body ?? {};
+      const { toolName, args, caller, context: huddleContext } = body ?? {};
       if (!toolName) {
         return json({ ok: false, output: JSON.stringify({ error: "toolName required" }), error: "toolName required" }, 400);
       }
@@ -206,7 +207,10 @@ serve(async (req) => {
           toolName,
           args: args ?? {},
           userId: resolved.userId,
-          context: { interface: "chat" },
+          // Huddle sends {source:"huddle", huddleId, agentId, turnId?} with every call. It used to be dropped
+          // here, so a task an agent created could not be traced to the chat or agent that wrote it
+          // (owner 2026-12-20, task-origin.ts). Forwarded as the origin hint; execute-tool validates it.
+          context: { interface: "chat", origin: huddleOriginHint(huddleContext) },
         }),
       });
 

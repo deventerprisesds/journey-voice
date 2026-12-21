@@ -13,6 +13,7 @@ import { runDedup, finalizeDedup, undoDedupSkips, type DedupLogEntry } from "../
 import { updateCalendarEvent, deleteCalendarEvent, makeSupabaseCalendarEditDeps } from "../_shared/calendar-edit.ts";
 import { rebuildSchedule, makeRebuildDeps } from "../_shared/rebuild-schedule.ts";
 import { loadIgnoreRules } from "../_shared/calendar-ignore.ts";
+import { buildTaskOrigin, type TaskOrigin, type TaskOriginHint } from "../_shared/task-origin.ts";
 
 // ── Rollback Flag for shared topic ranking ──────────────────────────
 const USE_SHARED_TOPICS = true;
@@ -241,6 +242,8 @@ interface ExecuteToolRequest {
     interface: 'chat' | 'phone';
     timezone?: string;
     userProfile?: Record<string, any>;
+    /** Who/what is creating tasks in this call (task-origin.ts). Untrusted: buildTaskOrigin enforces shape. */
+    origin?: TaskOriginHint;
   };
 }
 
@@ -349,10 +352,11 @@ async function executeToolCall(
         // TEMPORARILY REDIRECTED FOR DEBUGGING
         // Route through parse_and_create_tasks for proper time extraction and scheduling
         console.log('[EXECUTE-TOOL] create_task redirected to parse_and_create_tasks');
-        return await parseAndCreateTasks(supabase, userId, {
-          text: args.title + (args.description ? '. ' + args.description : ''),
-          auto_schedule: true
-        }, context?.timezone);
+        {
+          const text = args.title + (args.description ? '. ' + args.description : '');
+          return await parseAndCreateTasks(supabase, userId, { text, auto_schedule: true }, context?.timezone,
+            buildTaskOrigin({ hint: context?.origin, contextInterface: context?.interface, tool: 'create_task', input: text }));
+        }
       
       // Every single-task mutation below is scoped to the CALLER (`.eq('user_id', userId)`), the same
       // way delete_task / batch_update_tasks already were: an id alone must never reach another
@@ -406,7 +410,8 @@ async function executeToolCall(
         return await undoActivityStart(supabase, userId);
       
       case 'parse_and_create_tasks':
-        return await parseAndCreateTasks(supabase, userId, args, context?.timezone);
+        return await parseAndCreateTasks(supabase, userId, args, context?.timezone,
+          buildTaskOrigin({ hint: context?.origin, contextInterface: context?.interface, tool: 'parse_and_create_tasks', input: args?.text }));
 
       case 'undo_dedup':
         return await undoDedup(supabase, userId, args);
@@ -492,7 +497,8 @@ async function executeToolCall(
         return await setPriorityRank(supabase, userId, args);
 
       case 'quick_create_task':
-        return await quickCreateTask(supabase, userId, args, context.timezone);
+        return await quickCreateTask(supabase, userId, args, context.timezone,
+          buildTaskOrigin({ hint: context?.origin, contextInterface: context?.interface, tool: 'quick_create_task', input: args?.title }));
 
       // ============ INTROSPECTION ============
       case 'get_my_config':
@@ -1784,9 +1790,13 @@ async function parseAndCreateTasks(
   supabase: any,
   userId: string,
   args: { text: string; target_date?: string; auto_schedule?: boolean; source_topic_id?: string },
-  timezone?: string
+  timezone?: string,
+  /** Where this create came from (task-origin.ts). Absent = this function stamps its own minimal one, so
+   *  no task written here is ever without an origin. */
+  origin?: TaskOrigin
 ): Promise<ExecuteToolResponse> {
   const tz = timezone || 'America/New_York';
+  const taskOrigin: TaskOrigin = origin ?? buildTaskOrigin({ tool: 'parse_and_create_tasks', input: args?.text });
   const autoSchedule = args.auto_schedule !== false; // Default true
   const hasThisWeek = /this\s+week/i.test(args.text);
   // Detect any explicit date phrase — used to avoid inventing a deadline for priority tasks
@@ -1934,7 +1944,9 @@ async function parseAndCreateTasks(
         estimate_minutes: task.estimate_minutes || task.estimatedDuration || 60,
         is_scheduled: !!(normalizedStartTime && normalizedEndTime),
         board_id: board.id,
-        user_id: userId
+        user_id: userId,
+        // Traceability (owner 2026-12-20): every task records where it came from and the words it was made from.
+        origin: taskOrigin,
       };
 
       // Dedup decision for this candidate (index-aligned with the parsed batch).
@@ -3359,7 +3371,7 @@ async function setPriorityRank(supabase: any, userId: string, args: any): Promis
   }
 }
 
-async function quickCreateTask(supabase: any, userId: string, args: any, timezone?: string): Promise<ExecuteToolResponse> {
+async function quickCreateTask(supabase: any, userId: string, args: any, timezone?: string, origin?: TaskOrigin): Promise<ExecuteToolResponse> {
   if (!args.title) return { success: false, error: 'title required' };
   // Re-use parse_and_create_tasks for consistent scheduling/buffer/window enforcement
   const text = args.title;
@@ -3370,7 +3382,7 @@ async function quickCreateTask(supabase: any, userId: string, args: any, timezon
     text,
     target_date: targetDate,
     auto_schedule: auto,
-  } as any, timezone);
+  } as any, timezone, origin);
 }
 
 // ============================================================================

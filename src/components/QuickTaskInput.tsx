@@ -77,7 +77,9 @@ const QuickTaskInput: React.FC<QuickTaskInputProps> = ({ onTaskCreated }) => {
           },
           userId: user.id,
           context: {
-            timezone: userTimezone
+            timezone: userTimezone,
+            // Traceability (owner 2026-12-20): stamps the task "typed in the TaskOS quick-add box".
+            origin: { via: 'taskos-quick-add' }
           }
         }
       });
