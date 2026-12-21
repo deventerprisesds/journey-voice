@@ -11,6 +11,9 @@
 # SUPERSEDES: the single bulk call in the "Deploy all functions" step (main d5c19e2).
 # SUPERSEDED-BY: nothing -- current.
 # EVIDENCE:   docs/qc-evidence/FIX-deploy-all-per-function.md; scripts/deploy-all-functions.test.mjs.
+# 2026-12-21: `mcp` is no longer excluded. It is deployed with `--use-api` (Supabase bundles it
+#             server-side, so the 27 MB local bundle is never uploaded). Proven live: the same
+#             server-side route deployed mcp v253 on 2026-12-21 after it had sat at July's v168.
 #
 # USAGE:  deploy-all-functions.sh <project-ref>
 # ENV:    FUNCTIONS_DIR        default supabase/functions
@@ -18,6 +21,9 @@
 #                              attempted, and its reason is printed in the summary. Exclusion is
 #                              not failure, but it is never silent. A function excluded here is
 #                              still deployable by name (mode=single).
+#         DEPLOY_SERVER_BUNDLE whitespace-separated slugs deployed with `--use-api` (Supabase
+#                              bundles them server-side). For functions whose LOCAL bundle is too
+#                              big to upload (HTTP 413), e.g. mcp.
 #         GITHUB_STEP_SUMMARY  when set, the summary table is appended there too.
 #
 # The slug set matches the CLI's own bulk deploy: every <FUNCTIONS_DIR>/<slug>/index.ts whose slug
@@ -74,8 +80,10 @@ for slug in "${slugs[@]}"; do
     excluded+=("$slug")
     continue
   fi
-  echo "::group::deploy $slug"
-  supabase functions deploy "$slug" --project-ref "$PROJECT_REF" --yes 2>&1 | tee "$log"
+  extra=()
+  case " ${DEPLOY_SERVER_BUNDLE:-} " in *" $slug "*) extra=(--use-api) ;; esac
+  echo "::group::deploy $slug${extra[*]:+ (server-side bundle)}"
+  supabase functions deploy "$slug" --project-ref "$PROJECT_REF" --yes "${extra[@]}" 2>&1 | tee "$log"
   rc=${PIPESTATUS[0]}
   echo "::endgroup::"
   if [ "$rc" -eq 0 ]; then
