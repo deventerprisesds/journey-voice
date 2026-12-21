@@ -136,7 +136,10 @@ serve(async (req) => {
     const INSERT_CHUNK = 100;
     for (let i = 0; i < plan.creates.length; i += INSERT_CHUNK) {
       const chunk = plan.creates.slice(i, i + INSERT_CHUNK);
-      const { data: rows, error } = await supabase.from('tasks').insert(chunk.map((c) => c.insert)).select('id, assignment_id');
+      const { data: rows, error } = await supabase.from('tasks').insert(
+        // Traceability (owner 2026-12-20, task-origin.ts): an assignment-made task points back to it.
+        chunk.map((c) => ({ ...c.insert, origin: { via: 'assignment-sync', ref: (c.insert as { assignment_id?: string }).assignment_id ?? undefined, at: new Date().toISOString() } })),
+      ).select('id, assignment_id');
       if (error) { console.error(`[ASSIGNMENT_SYNC] insert error (chunk ${i}):`, error); continue; }
       for (const row of rows ?? []) {
         created.push(row.id);

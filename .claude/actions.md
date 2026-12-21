@@ -6,6 +6,14 @@ the technical findings) and `.claude/accuracy-log.md` (wrong-first-answers).
 
 ---
 
+## ACT:task-origin — make task creation traceable (2026-12-20/21)
+- **Ask (owner, verbatim):** "Task creation needs to be improved to be more traceable. Without more proof as to why I can't tell if we have a problem with weak task creation logic"
+- **Trigger case:** journey task eace1c41 "Send minor update to Jayson" (2026-12-14 21:07 ET, parse_and_create stage): source_id NULL, no tags, no voice call, quick-add trace dead since July, huddle-proxy dropped Huddle's context -> quick-add vs Huddle agent undecidable.
+- **Built (journey-voice branch claude_task-origin, 364d33a2):** `tasks.origin jsonb` + BEFORE INSERT trigger stamping {via:'unrecorded', db_role, client}; `_shared/task-origin.ts`; execute-tool stamps create_task/parse_and_create_tasks/quick_create_task; huddle-proxy forwards Huddle context; quick-add, TaskOS chat, work-session, assignment-sync, MCP identify themselves. 978/978 tests.
+- **Built (huddle-extension-app branch claude_task-origin, ceb75b2e+caf6244b):** turnId sent on all 3 journey task creates; mirror `tasks.journey_tasks.origin`; confirm-ask directive gets one factual origin line. task-origin ALL PASS; directive-length 9/9; confirm-ask-context 21/21. (confirm-reask-rotation AC-53 fails identically on main -- pre-existing.)
+- **Mutation:** FIRED (control EQUIVALENT) x5: proxy forwards, insert carries origin, 'unrecorded' hint refused, confirm-ask origin line, mirror never erases origin.
+- **Status:** NOT live. Journey DB migration `task_origin` must be applied BEFORE the journey code deploys; the apply call timed out waiting on the owner's confirmation (2026-12-21). Then: verifier, merge both, deploy, check new tasks carry origin.
+
 ## ACT:owed-replies-briefing — "You still owe" in the window briefing email (2026-12-17/18)
 - **Ask (owner):** 2026-11-05 "a rich chat and email update on correspondences. if none are due i get nothing ... if 1+ ... who I still owe ... ability to dismiss"; 2026-12-17 chose option A ("A, go ahead and ship it"): ride the existing window briefing, not a new sender.
 - **Built:** `_shared/digest-source-owed-replies.ts` (POST Huddle `/api/public/owed-replies`, `JOURNEY_PROXY_TOKEN`, 5s timeout, null on any failure/empty), section in `notification-delivery/notification-body.ts` (text + HTML, escaped), wired in `notification-delivery/index.ts` for `window_*` calls only. Empty/unreachable => email byte-identical to before.

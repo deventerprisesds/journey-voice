@@ -303,6 +303,8 @@ async function executeToolCall(
         userId,
         context: {
           interface: 'chat',
+          // Traceability (owner 2026-12-20): tasks created from TaskOS chat say so.
+          origin: { via: 'taskos-chat' },
           timezone: timezone || 'America/New_York',
           userProfile
         }
