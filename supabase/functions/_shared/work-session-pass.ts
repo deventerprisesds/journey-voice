@@ -171,7 +171,12 @@ export async function runWorkSessionPass(supabase: any, opts: SessionPassOptions
   if (mode === 'dry') return result;
 
   // ---- writes (apply mode only) ----
-  const userIdFor = (insert: Record<string, unknown>) => ({ ...insert, user_id: userId });
+  // Traceability (owner 2026-12-20, task-origin.ts): a planner-made task says so.
+  const userIdFor = (insert: Record<string, unknown>) => ({
+    ...insert,
+    user_id: userId,
+    origin: { via: 'work-session', at: new Date().toISOString() },
+  });
   if (plan.creates.length) {
     const { data, error } = await supabase.from('tasks').insert(plan.creates.map((c) => userIdFor(c.insert))).select('id');
     if (error) console.error('[SESSIONS] insert failed:', error);
