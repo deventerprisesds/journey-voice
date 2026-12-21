@@ -72,6 +72,25 @@ describe('describeTaskOrigin (what an agent or the owner reads)', () => {
   });
 });
 
+describe('huddleOriginHint: EDS MCP and voice', () => {
+  it('an EDS MCP call is recorded as mcp with its run, not as an Iris chat', () => {
+    const h = huddleOriginHint({ source: 'huddle', agentId: 'iris-chase', huddleId: 'dm-iris-chase', channel: 'mcp', runId: 'mcp-dm-iris-chase-2026-12-21' });
+    assert.equal(h.via, 'mcp');
+    assert.equal(h.ref, 'eds-mcp:mcp-dm-iris-chase-2026-12-21');
+    const o = buildTaskOrigin({ hint: h, tool: 'quick_create_task', input: 'x', nowIso: AT });
+    assert.equal(o.via, 'mcp');
+    assert.match(describeTaskOrigin(o), /MCP connector .*EDS MCP/);
+  });
+  it('a voice run is the call session and stays huddle', () => {
+    const h = huddleOriginHint({ agentId: 'iris-chase', huddleId: 'dm-iris-chase', channel: 'voice', runId: 'call-1' });
+    assert.equal(h.via, 'huddle');
+    assert.equal(h.call_session_id, 'call-1');
+  });
+  it('no channel = unchanged chat behaviour', () => {
+    assert.deepEqual(huddleOriginHint({ agentId: 'cam-post', huddleId: 'dm-cam-post' }), { via: 'huddle', agent_id: 'cam-post', huddle_id: 'dm-cam-post' });
+  });
+});
+
 describe('wiring: every create path stamps an origin', () => {
   const et = read('supabase/functions/execute-tool/index.ts');
   it('parseAndCreateTasks puts the stamp on the insert payload', () => {
