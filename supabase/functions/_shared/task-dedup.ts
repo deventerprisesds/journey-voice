@@ -479,6 +479,9 @@ export async function undoDedupSkips(
   for (const row of toRestore) {
     // Re-derives status when the saved one is a category (pre-#28/#31 rows), drops the old id.
     const payload: any = restorePayloadFromLog(row.candidate);
+    // Traceability (task-origin.ts): this row is a restore. ref points at the dedup log row, which
+    // still holds the original candidate (and its own origin, when it had one).
+    payload.origin = { via: 'dedup-undo', input: payload.title, ref: `task_dedup_log:${row.id}`, at: new Date().toISOString() };
     const { data: created, error: insErr } = await supabase.from('tasks').insert([payload]).select().single();
     if (insErr) { console.error('[UNDO_DEDUP] re-insert failed:', insErr); continue; }
     await supabase.from('task_dedup_log').update({ undone_at: new Date().toISOString(), created_task_id: created.id }).eq('id', row.id);

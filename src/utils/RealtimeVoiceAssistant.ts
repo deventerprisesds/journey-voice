@@ -1641,6 +1641,7 @@ export class RealtimeVoiceAssistant {
         status: 'BLOCKED' | 'LIFE' | 'CAREER' | 'PROF_EDUCATION' | 'VENTURES' | 'PLANNING' | 'READY' | 'UP_NEXT' | 'DOING' | 'DONE' | 'BACKLOG' | 'TODO';
         board_id: string;
         user_id: string;
+        origin: { via: 'voice-call'; tool: string; input: string; at: string };
       } = {
         title,
         description: args.description?.trim() || null,
@@ -1659,7 +1660,8 @@ export class RealtimeVoiceAssistant {
         // (execute-tool/index.ts:1482) an undated new task is BACKLOG.
         status: defaultStatusForNewTask({ dated: false }),
         board_id: defaultBoard.id,
-        user_id: userId
+        user_id: userId,
+        origin: { via: 'voice-call', tool: 'create_task', input: title, at: new Date().toISOString() },
       };
 
       const { data: task, error: taskError } = await supabase

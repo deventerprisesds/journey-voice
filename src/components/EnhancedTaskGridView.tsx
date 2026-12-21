@@ -527,7 +527,7 @@ const TaskGridView: React.FC<TaskGridViewProps> = ({ tasks, onTaskEdit, onTaskUp
 
         const { error } = await supabase
           .from('tasks')
-          .insert([{ ...newTask, board_id: boardId, category: (newTask.category === 'PROF_EDUCATION' ? 'EDUCATION' : newTask.category) as any }]);
+          .insert([{ ...newTask, origin: { via: 'taskos-board', input: newTask.title, at: new Date().toISOString() }, board_id: boardId, category: (newTask.category === 'PROF_EDUCATION' ? 'EDUCATION' : newTask.category) as any }]);
 
         if (error) {
           console.error('Error creating task:', error);

@@ -338,7 +338,9 @@ async function executeTool(toolName: string, args: Record<string, unknown>, user
           description: (args.description as string) || null,
           due_date: args.due_date ? `${args.due_date}T23:59:59` : null,
           priority: normalizePriority(args.priority),
-          status: 'BACKLOG'
+          status: 'BACKLOG',
+          // Traceability (task-origin.ts): a phone call to Iris.
+          origin: { via: 'voice-call', tool: 'create_task', input: String(args.title ?? '').slice(0, 1000), at: new Date().toISOString() },
         });
 
       if (error) {

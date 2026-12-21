@@ -104,3 +104,56 @@ describe('wiring: every create path stamps an origin', () => {
     assert.match(m, /'via', 'unrecorded'/);
   });
 });
+
+// Sweep, not a list: every file that inserts into public.tasks must stamp an origin, and every
+// `via` it writes must be in TASK_ORIGIN_VIA. Added 2026-12-21 after verifier loop 2 found 13
+// writers (web board, smart input, task dialog, Iris web voice, phone calls, deadline reminders,
+// assignment sync, test tools) that the per-file list above never named, so they all landed as
+// `unrecorded`. A new writer now fails here until it says where its tasks come from.
+import { readdirSync, statSync } from 'node:fs';
+import { TASK_ORIGIN_VIA } from '../../supabase/functions/_shared/task-origin.ts';
+
+describe('sweep: no task writer is left unlabelled', () => {
+  const root = new URL('../../', import.meta.url);
+  const EXEMPT: Record<string, string> = {
+    // Not imported anywhere; a saved copy of an older tool table.
+    'src/utils/RealtimeVoiceAssistant.tools.backup.ts': 'dead backup file',
+  };
+  const files: string[] = [];
+  const walk = (rel: string) => {
+    for (const name of readdirSync(new URL(rel, root))) {
+      const p = `${rel}${name}`;
+      if (name === 'node_modules' || name.startsWith('.')) continue;
+      if (statSync(new URL(p, root)).isDirectory()) walk(`${p}/`);
+      else if (/\.(ts|tsx)$/.test(name) && !/\.test\.tsx?$/.test(name)) files.push(p);
+    }
+  };
+  walk('src/');
+  walk('supabase/functions/');
+  const INSERT = /from\(\s*['"]tasks['"]\s*\)\s*\.(insert|upsert)\(/;
+  const writers = files.filter((f) => INSERT.test(read(f)));
+
+  it('finds the known writers (the sweep itself works)', () => {
+    assert.ok(writers.length >= 15, `only ${writers.length} writers found: ${writers.join(', ')}`);
+    assert.ok(writers.includes('src/components/KanbanBoard.tsx'));
+    assert.ok(writers.includes('supabase/functions/twilio-voice-handler/index.ts'));
+  });
+  it('every writer stamps an origin', () => {
+    const missing = writers.filter((f) => !EXEMPT[f] && !/\borigin(\??\s*:|\s*=[^=])|\.origin\s*=/.test(read(f)));
+    assert.deepEqual(missing, [], `these files insert tasks with no origin: ${missing.join(', ')}`);
+  });
+  it('every via a writer writes is a known value', () => {
+    const known = new Set<string>(TASK_ORIGIN_VIA);
+    const bad: string[] = [];
+    for (const f of writers) {
+      for (const m of read(f).matchAll(/origin[^\n]{0,40}?via:\s*['"]([a-z-]+)['"]/g)) {
+        if (!known.has(m[1])) bad.push(`${f}: ${m[1]}`);
+      }
+    }
+    assert.deepEqual(bad, []);
+  });
+  it('the database types know the column, so typed inserts can carry it', () => {
+    const t = read('src/integrations/supabase/types.ts');
+    assert.equal((t.match(/\n\s+origin\??: Json \| null\n\s+pushed_count/g) ?? []).length, 3);
+  });
+});

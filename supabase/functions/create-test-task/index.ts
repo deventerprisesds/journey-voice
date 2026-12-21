@@ -127,6 +127,7 @@ serve(async (req) => {
       .from('tasks')
       .insert({
         title: taskTitle,
+        origin: { via: 'test-harness', ref: 'create-test-task', at: new Date().toISOString() },
         description: `This is a test task created to verify notification functionality. It will be due at ${formatInTimezone(dueDate.toISOString(), userTz)}.`,
         board_id: targetBoardId,
         user_id: userId,

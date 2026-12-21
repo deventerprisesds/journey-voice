@@ -3625,6 +3625,7 @@ export type Database = {
           is_scheduled: boolean
           priority: Database["public"]["Enums"]["task_priority"]
           priority_rank: number | null
+          origin: Json | null
           pushed_count: number | null
           reminder_minutes: number | null
           scheduling_context: Json | null
@@ -3653,6 +3654,7 @@ export type Database = {
           is_scheduled?: boolean
           priority?: Database["public"]["Enums"]["task_priority"]
           priority_rank?: number | null
+          origin?: Json | null
           pushed_count?: number | null
           reminder_minutes?: number | null
           scheduling_context?: Json | null
@@ -3681,6 +3683,7 @@ export type Database = {
           is_scheduled?: boolean
           priority?: Database["public"]["Enums"]["task_priority"]
           priority_rank?: number | null
+          origin?: Json | null
           pushed_count?: number | null
           reminder_minutes?: number | null
           scheduling_context?: Json | null
