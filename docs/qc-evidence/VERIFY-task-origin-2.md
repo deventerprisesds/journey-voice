@@ -25,3 +25,41 @@ Hand mutations on the worktree, each restored with `git checkout --`, tree clean
 | M3 script L86: drop `"${extra[@]}"` | FIRED: A1, A8, A9 fail |
 - A10 (test L134-138) asserts mcp is DEPLOYED (not excluded); it never inspects flags, so it cannot fail on --use-api removal. The claim "A10 would fail if --use-api were removed" is wrong.
 - A12 (test L140-145) is a regex over the step text: `/--use-api/` and `/" mcp "/` anywhere in the block. The `extra="--use-api"` assignment satisfies it even when `$extra` is not passed to the deploy command (M2). So A12 guards "the case line exists", not "mcp is deployed with --use-api" in single/list mode. Live run 50717731149 is what actually proves the single-mode path today.
+
+## journey suite
+- `npm test` (worktree on 84c38216): `# tests 978 # pass 978 # fail 0`.
+
+## C1 execute-tool create paths -- PASS
+- `create_task` L351-358 -> parseAndCreateTasks with buildTaskOrigin(tool create_task); `parse_and_create_tasks` L413-414; `quick_create_task` L498-501 -> quickCreateTask L3374-3385 -> parseAndCreateTasks(origin).
+- parseAndCreateTasks L1799 `origin ?? buildTaskOrigin({tool:'parse_and_create_tasks', input})` (fallback when absent); taskData L1949 `origin: taskOrigin`; the only insert in that function is L1968-1969 with taskData.
+- Other inserts into `tasks` in execute-tool: only `createTask` L922-967, which has NO origin -- but it has no callers (`grep -n "createTask("` finds only its definition; create_task is redirected at L351). Dead code; if ever re-wired it would land 'unrecorded'.
+- dedup skip stores `candidate: taskData` (with origin); undo restore `_shared/task-dedup.ts` L481-482 inserts `restorePayloadFromLog(row.candidate)` which only deletes `id` (L412-414) -> origin kept (loop-1 item, re-read).
+
+## C2 huddle-proxy + buildTaskOrigin -- PASS
+- huddle-proxy L155 reads `context: huddleContext` from the body; L213 forwards `context: { interface: "chat", origin: huddleOriginHint(huddleContext) }`. huddleOriginHint (task-origin.ts) always sets via 'huddle' and copies agentId/huddleId/turnId (strings, trimmed, <=200).
+- buildTaskOrigin: `isVia` excludes 'unrecorded' -> falls to voice-call (interface phone/webrtc) or tool-unspecified; input capped at TASK_ORIGIN_INPUT_MAX=1000, tool at 64, ids at 200.
+- Observation: any OTHER enumerated via (e.g. 'taskos-quick-add') is accepted from any execute-tool caller as-is; via is self-declared by the caller, not authenticated. Provenance label, not a security boundary.
+
+## C3 migration trigger -- PASS (by code; live probe not re-run, DB tools barred)
+- `IF NEW.origin IS NOT NULL THEN RETURN NEW` first -> a provided origin is never overwritten. BEFORE INSERT only (no UPDATE).
+- jwt-claims and headers reads each wrapped in their own EXCEPTION block; whole body has `EXCEPTION WHEN others THEN RETURN NEW` -> cannot fail the insert.
+- Stamp: `{via:'unrecorded', db_role: coalesce(claims->>'role', current_user), client, at}`. An MCP/SQL probe has no request.jwt.claims, so db_role=current_user=postgres -- consistent with the claimed live probe.
+- Edge: a JSON `null` literal (jsonb 'null', not SQL NULL) would be kept as-is. supabase-js `origin: null` sends SQL NULL, so not reachable from the normal clients.
+
+## C5 other writers -- PASS for the named writers; UNSTAMPED sites listed (report only)
+Stamped: QuickTaskInput.tsx L82 (taskos-quick-add, via execute-tool context); hybrid-assistant-api L307 (taskos-chat, every tool call); work-session-pass.ts L175-181 (work-session); nightly-assignment-sync L139-141 (assignment-sync, ref=assignment_id); mcp: src/lib/mcp/tools/create-task.ts L61 and supabase/functions/mcp/index.ts L89 (identical `{via:"mcp", input:title, at}`).
+Direct `from('tasks').insert` sites with NO origin (trigger will label them 'unrecorded'):
+| file:line | what |
+|---|---|
+| src/components/KanbanBoard.tsx:705 | board quick task |
+| src/components/KanbanBoard.tsx:967 | sample task |
+| src/components/EnhancedTaskGridView.tsx:529 | grid "new task" |
+| src/components/SmartTaskInput.tsx:122 | smart input suggestion |
+| src/components/TaskCreationModal.tsx:682 | task creation modal |
+| src/utils/assignmentSync.ts:97, :224 | client-side assignment sync |
+| src/utils/RealtimeVoiceAssistant.ts:1666 | Iris voice direct insert (would be 'unrecorded', not 'voice-call') |
+| src/utils/demoData.ts:130 | demo data |
+| supabase/functions/twilio-voice-handler/index.ts:333 | phone call task |
+| supabase/functions/_shared/deadline-reminders-run.ts:106 | deadline reminder task |
+| supabase/functions/create-test-task/index.ts:127, create-quick-test-task/index.ts:108 | test fns |
+(method: node scan of every `from('tasks')` followed within 4 lines by `.insert(`/`.upsert(`, excluding *.test.*; calendar-integration-manager:254 was a false hit -- an update.)
