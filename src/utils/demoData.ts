@@ -128,7 +128,7 @@ export async function insertDemoTasks(tasks: Record<string, any>[]): Promise<Tas
   
   const { data, error } = await supabase
     .from('tasks')
-    .insert(tasks as any)
+    .insert(tasks.map((t) => ({ origin: { via: 'demo-data', at: new Date().toISOString() }, ...t })) as any)
     .select();
 
   if (error) {

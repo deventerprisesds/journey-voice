@@ -113,6 +113,7 @@ export async function runDeadlineRemindersForUser(
             priority: 'HIGH',
             due_date: dueIso,
             deadline_reminder_ref: occ.ref,
+            origin: { via: 'deadline-reminder', input: item.name, ref: occ.ref, at: new Date().toISOString() },
           })
           .select('id, status, deadline_reminder_ref, due_date')
           .single();

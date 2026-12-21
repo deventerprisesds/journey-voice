@@ -138,7 +138,8 @@ const SmartTaskInput: React.FC<SmartTaskInputProps> = ({
           status: 'UP_NEXT',
           user_id: user.id,
           board_id: boards[0].id,
-          reminder_minutes: 15
+          reminder_minutes: 15,
+          origin: { via: 'taskos-smart-input', input: editedSuggestion.title, at: new Date().toISOString() },
         })
         .select()
         .single();

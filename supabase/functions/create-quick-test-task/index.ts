@@ -108,6 +108,7 @@ serve(async (req) => {
       .from('tasks')
       .insert({
         title: taskTitle,
+        origin: { via: 'test-harness', ref: 'create-quick-test-task', at: new Date().toISOString() },
         description: `Test alarm task. Created at ${formatInTimezone(now.toISOString(), userTz)}, starts at ${formatInTimezone(startTime.toISOString(), userTz)}.`,
         board_id: targetBoardId,
         user_id: userId,

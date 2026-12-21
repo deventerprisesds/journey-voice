@@ -15,12 +15,19 @@
 export const TASK_ORIGIN_VIA = [
   "taskos-quick-add",
   "taskos-chat",
+  "taskos-board",
+  "taskos-smart-input",
+  "taskos-task-dialog",
+  "taskos-sample",
   "voice-call",
   "huddle",
   "assignment-sync",
   "work-session",
   "mcp",
   "dedup-undo",
+  "deadline-reminder",
+  "demo-data",
+  "test-harness",
   "tool-unspecified",
   "unrecorded",
 ] as const;
@@ -106,6 +113,18 @@ export function describeTaskOrigin(o: Partial<TaskOrigin> | null | undefined): s
       return `Typed in the TaskOS quick-add box${words}.`;
     case "taskos-chat":
       return `Created in a TaskOS chat${words}.`;
+    case "taskos-board":
+      return `Added on the TaskOS board${words}.`;
+    case "taskos-smart-input":
+      return `Created from the TaskOS smart task box${words}.`;
+    case "taskos-task-dialog":
+      return `Created in the TaskOS new-task dialog${words}.`;
+    case "assignment-sync":
+      return `Imported from a course assignment${words}.`;
+    case "deadline-reminder":
+      return `Created by a deadline reminder${words}.`;
+    case "test-harness":
+      return `Created by a test tool${words}.`;
     case "voice-call":
       return `Created during an Iris voice call${words}.`;
     case "huddle":

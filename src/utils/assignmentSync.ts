@@ -90,7 +90,8 @@ export async function createTasksFromAssignments(
           course_id: assignment.course_id || null,
           sheet_row: assignment.sheet_row_number || null,
           points: assignment.points || null,
-        }
+        },
+        origin: { via: 'assignment-sync', input: assignment.title, ref: `EMBA:${assignment.id}`, at: new Date().toISOString() },
       };
 
       const { data: insertedTasks, error: insertError } = await supabase
@@ -217,7 +218,8 @@ export async function createTasksFromMitAssignments(
           course_id: assignment.course_id || null,
           sheet_row: assignment.sheet_row_number || null,
           points: assignment.points || null,
-        }
+        },
+        origin: { via: 'assignment-sync', input: assignment.title, ref: `MIT:${assignment.id}`, at: new Date().toISOString() },
       };
 
       const { data: insertedTasks, error: insertError } = await supabase

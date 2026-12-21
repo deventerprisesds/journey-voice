@@ -671,6 +671,7 @@ const TaskCreationModal: React.FC<TaskCreationModalProps> = ({
           created_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
           ...(schedulingContext && { scheduling_context: schedulingContext }),
+          origin: { via: 'taskos-task-dialog', input: task.title, at: new Date().toISOString() },
           // Don't generate fake IDs - let Supabase generate real UUIDs
         };
       });

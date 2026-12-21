@@ -686,6 +686,7 @@ const KanbanBoard: React.FC<KanbanBoardProps> = ({ tasks, onTaskUpdate, onTaskEd
       category: mappedCategory as any,
       board_id: board.id,
       user_id: board.user_id,
+      origin: { via: 'taskos-board', input: title.trim(), at: new Date().toISOString() },
     };
 
     if (isDemoMode) {
@@ -934,6 +935,7 @@ const KanbanBoard: React.FC<KanbanBoardProps> = ({ tasks, onTaskUpdate, onTaskEd
       category: 'LIFE' as const,
       board_id: board.id,
       user_id: board.user_id,
+      origin: { via: 'taskos-sample', at: new Date().toISOString() },
     };
 
     if (isDemoMode) {

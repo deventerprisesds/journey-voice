@@ -144,6 +144,23 @@ check('A12 the single-function and changed-list steps also deploy mcp with --use
   }),
   'missing --use-api for mcp in a by-name step');
 
+// A12 only read the text, so deleting `$extra` from the actual deploy line left it green (verifier
+// loop 2, mutation M2 INERT). A13 RUNS both by-name steps with a stub `supabase` and reads the argv.
+const runStep = (name, subs) => {
+  let body = stepRunBlock(name);
+  for (const [k, v] of Object.entries(subs)) body = body.split(k).join(v);
+  const r = spawnSync('bash', ['-c', `supabase() { echo "CALL $*"; }\n${body}`], { encoding: 'utf8' });
+  return (r.stdout || '').split('\n').filter((l) => l.startsWith('CALL '));
+};
+const single = (fn) => runStep('Deploy single function', { '${{ steps.changed.outputs.fn }}': fn });
+const listed = runStep('Deploy changed functions', { '${{ steps.changed.outputs.fns }}': 'execute-tool mcp huddle-proxy' });
+const hasApi = (c) => / --use-api(\s|$)/.test(c);
+check('A13 executed: by-name steps pass --use-api to the real deploy call for mcp, and only for mcp',
+  single('mcp').length === 1 && hasApi(single('mcp')[0])
+    && single('execute-tool').length === 1 && !hasApi(single('execute-tool')[0])
+    && listed.length === 3 && listed.filter(hasApi).length === 1 && /functions deploy mcp /.test(listed.find(hasApi) || ''),
+  `single(mcp)=${JSON.stringify(single('mcp'))} listed=${JSON.stringify(listed)}`);
+
 const none = run({ functionsDir: empty, exclude: '' });
 check('A11 finding zero functions is a failure, not a silent green', none.code !== 0 && none.calls.length === 0,
   `exit ${none.code}\n${none.out}`);
