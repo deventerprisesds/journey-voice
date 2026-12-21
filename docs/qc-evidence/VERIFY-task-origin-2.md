@@ -63,3 +63,13 @@ Direct `from('tasks').insert` sites with NO origin (trigger will label them 'unr
 | supabase/functions/_shared/deadline-reminders-run.ts:106 | deadline reminder task |
 | supabase/functions/create-test-task/index.ts:127, create-quick-test-task/index.ts:108 | test fns |
 (method: node scan of every `from('tasks')` followed within 4 lines by `.insert(`/`.upsert(`, excluding *.test.*; calendar-integration-manager:254 was a false hit -- an update.)
+
+## C4 Huddle mirror + confirm-ask (huddle origin/main c409b40) -- PASS
+- tasks.server.ts L56 `ADD COLUMN IF NOT EXISTS origin JSONB`; upsert L409-433: 24 columns, 24 values ($1..$22, now(), $23::jsonb), 23 params with origin last (object -> JSON.stringify, else null). L422 `origin=COALESCE(EXCLUDED.origin, tasks.journey_tasks.origin)` -> a null never erases a known origin.
+- getDueConfirmAsks L1237 selects `jt.origin`; autowork.server.ts L659 passes `origin: row.origin ?? null` into confirmIntentDirective; L199 puts `describeTaskOrigin(task.origin)` in the ask text.
+- Webhook routes/api/public/tasks-sync.ts L47-59 passes the whole `payload.task` to upsertJourneyTask; journey trigger posts to_jsonb(NEW), and the journey origin trigger is BEFORE INSERT so the stamped value is in NEW.
+- **turn_id**: `turnId = opts?.turnId` (huddle.functions.ts L810). The only caller that passes it is the durable runner L8626 (`turnId: record.id`). The direct server fn L8189 `runHuddleTurn(data)` and ceremonies.server.ts L52 pass no opts. So a create from the test harness (direct `sendHuddleMessage`) or a ceremony carries agent_id+huddle_id but NO turn_id -- the live probe without turn_id is EXPECTED from the code. Real client turns (durable path) carry turn_id at the 3 sites L1791, L3393, L3644. Not live-proven here: a durable-path create showing turn_id.
+- Huddle suites: task-origin.test.ts ALL PASS; confirm-ask-context.test.ts 21/21.
+
+## Verdict
+C1 PASS, C2 PASS, C3 PASS (code), C4 PASS, C5 PASS (+14 unstamped insert sites listed), C6 PASS, C7 PARTIAL: A8 real, A10 does not guard --use-api, A12 INERT against dropping `$extra` from the by-name deploy lines.
