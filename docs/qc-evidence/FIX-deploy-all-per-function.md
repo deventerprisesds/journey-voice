@@ -79,4 +79,29 @@ esbuild and vite are there for the package's Vite plugin, at BUILD time. The edg
 ## 5. Not changed, and still true after this lands
 
 - `mcp` deployed by name (`function_name: mcp`) will still 413 until its bundle shrinks. That needs an upstream change: `@lovable.dev/mcp-js` moving `esbuild`/`vite` out of its runtime `dependencies`/`peerDependencies`, or a different bundling path. Server-side bundling with `--use-api` is one candidate, **untested here**. The live v168 from 2026-07-09 keeps serving until then.
+  **SUPERSEDED 2026-12-21 -- see section 6.** Server-side bundling was tested and works.
 - `mode=list` still stops at the first failure (bash `-e` loop), as the brief asked. A list-mode failure is at least visible, because the failing function is the one being named. Run 37798480006 (10-08) is that shape.
+
+## 6. RESULT 2026-12-21: server-side bundling deploys mcp; it is no longer excluded
+
+- **Why it mattered:** the live `mcp` was still July's v168. It lacked the 2026-11-20 priority fix
+  (f6272424, so a `create_task` with a priority wrote lower-case `high` and the insert failed on the
+  upper-case `task_priority` enum) and the 2026-12-21 task-origin stamp. Owner: "Mcp recorded items
+  have to work correctly".
+- **Measured:** Supabase's Management API deploy with server-side bundling (the Supabase MCP
+  `deploy_edge_function`, same mechanism as the CLI's `--use-api`) took the current `index.ts` and
+  returned **v253 ACTIVE** (`ezbr_sha256 bc43116a...`). `get_edge_function` read back source identical
+  to main.
+- **Live probes (pg_net, from the database, because this session's network blocks the project host):**
+  `GET /functions/v1/mcp/.well-known/oauth-protected-resource` -> **200** naming the project's
+  `/auth/v1` as the authorization server; unauthenticated `initialize` POST -> **401** with
+  `WWW-Authenticate: Bearer realm="mcp", resource_metadata=...`. The first POST timed out at pg_net's
+  5 s default (cold start); retried at 20 s.
+- **DB half of create_task, as MCP writes it** (role `authenticated`, RLS on, rolled back):
+  stored `origin={via:mcp,input,at}` and `priority=HIGH`.
+- **Not proven:** a real OAuth-signed MCP `create_task`. `auth.oauth_clients` is empty (no MCP client
+  has ever registered) and `function_edge_logs` show 0 calls to `/functions/v1/mcp` in 24 h.
+- **Change:** `DEPLOY_SERVER_BUNDLE` (default `mcp`) adds `--use-api` in all-mode; the single and
+  changed-list steps do the same for mcp; `DEPLOY_ALL_EXCLUDE` default is now empty. Tests A1, A8-A10,
+  A12; mutate.sh FIRED (control EQUIVALENT) for the all-mode `--use-api` line (A8) and the
+  single-step one (A12).
