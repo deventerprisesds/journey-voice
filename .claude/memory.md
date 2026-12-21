@@ -1,5 +1,5 @@
 # Project Memory — journey-voice
-Last updated: 2026-12-12
+Last updated: 2026-12-21
 
 > **MOVE THE DATE ABOVE IN THE SAME COMMIT THAT APPENDS A SECTION.** It read `2026-09-21` while
 > this file already carried sections dated 2026-10-08 and 2026-10-12 — three weeks of the header
@@ -18,6 +18,23 @@ Last updated: 2026-12-12
 
 - [2026-11-19] Calendar ignore list now also drops TENTATIVE events (show_as) — `_shared/calendar-ignore.ts` isIgnoredCalendarEvent; config.calendarIgnoreTentative (default on). AC-MTG-7 superseded for stored calendar. #130. NOT owner-confirmed.
 - [2026-11-20] SUPERSEDES the line above (branch `claude_tentative-group-only`, NOT merged/deployed): tentative is ignored only for GROUP invites (>= `TENTATIVE_GROUP_MIN_OTHERS`=2 other people via meetings.ts otherPeople; `attendees:[]` kept). Delta-sync purge is targeted by id (`purgeTentativeGroups`). New: 15-min `calendar-delta-sync-job` cron (migration 20261120120000, NOT applied) and a today-change single-day rebuild (`calendar-today-change.ts` + `kickCalendarChangeRebuild`, triggerSource `calendar_change`). Evidence: docs/qc-evidence/BUILD-tentative-group-only.md.
+
+## Feature status / Active work — task origin: every task says where it came from (2026-12-21, #154-#158 merged + deployed; owner NOT yet confirmed on a real task)
+- `public.tasks.origin jsonb`: `{via, tool, input, agent_id, huddle_id, turn_id, call_session_id, ref, at}`. Vocabulary in
+  `supabase/functions/_shared/task-origin.ts` (`TASK_ORIGIN_VIA`). A BEFORE INSERT trigger writes `{via:'unrecorded'}` when a
+  writer sets none, so a gap is countable. Web-app (`src/`) stamps go live only on a Lovable publish.
+- **Guard:** `src/utils/taskOrigin.test.ts` sweeps every file that inserts into `public.tasks`; a new writer with no origin, or an
+  unknown `via`, fails the suite. Verifier loop 2 found 13 unlabelled writers a per-file list never named; the sweep found a 14th.
+- **The owner's MCP is Huddle's EDS MCP, not journey's `mcp` function.** journey `mcp` has no registered OAuth client and 0 calls.
+  EDS MCP runs through Huddle's voice executor (`dm-iris-chase`), so its creates looked like an Iris chat until Huddle began sending
+  `channel:'mcp'` + `runId` (`huddleOriginHint` -> `via:'mcp'`, `ref:'eds-mcp:<runId>'`). Test MCP behaviour with the
+  `mcp__EDS_MCP__*` tools once the connector is connected, then read the row's `origin`.
+- **Hardening — a tool that advertises an argument must honour it.** `quick_create_task` advertised priority/category/duration and
+  passed only title+date to the parser (its comment claimed the hints were "injected by prefixing"; nothing was). Measured: LOW asked,
+  MEDIUM stored. Fixed #158 (`args.overrides`). Still NOT wired: `window`; the parser still rewords titles. When adding a tool
+  parameter, test that it reaches the insert, not just the definition.
+- **mcp deploy:** its local bundle is 27 MB (HTTP 413), so `deploy-all-functions.sh` deploys it with `--use-api` (`DEPLOY_SERVER_BUNDLE`);
+  A13 in `scripts/deploy-all-functions.test.mjs` runs the by-name steps with a stub `supabase` to prove it.
 
 ## Feature status / Active work — "You still owe" in window briefings (2026-12-18, #151 merged + deployed; owner NOT yet confirmed)
 - Window-call emails (`call_id` `window_*`) fetch Huddle `POST /api/public/owed-replies` (`HUDDLE_OWED_REPLIES_URL` or the SWA default; `JOURNEY_PROXY_TOKEN`; owner email = `profiles.email`) and render a "You still owe" section; null/empty/timeout => section omitted, email unchanged. Huddle lists `chat.email_replies` kind email owed|drafted from the last 14 days (oldest 25), and puts the same list as a Dismiss card on Iris's window message.
