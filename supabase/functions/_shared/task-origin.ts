@@ -129,6 +129,8 @@ export function describeTaskOrigin(o: Partial<TaskOrigin> | null | undefined): s
       return `Created during an Iris voice call${words}.`;
     case "huddle":
       return `Created by Huddle agent ${o.agent_id ?? "(unknown)"} in chat ${o.huddle_id ?? "(unknown)"}${o.turn_id ? ` (turn ${o.turn_id})` : ""}${words}.`;
+    case "mcp":
+      return `Created through an MCP connector (Claude or ChatGPT)${o.ref?.startsWith("eds-mcp:") ? ", via Huddle's EDS MCP" : ", via TaskOS MCP"}${words}.`;
     case "unrecorded":
       return "Created by a path that does not record its origin yet.";
     default:
@@ -141,7 +143,13 @@ export function describeTaskOrigin(o: Partial<TaskOrigin> | null | undefined): s
  *  ids pass; buildTaskOrigin enforces the shape again on the other side. */
 export function huddleOriginHint(ctx: unknown): TaskOriginHint {
   const c = (ctx && typeof ctx === "object" ? ctx : {}) as Record<string, unknown>;
-  const out: TaskOriginHint = { via: "huddle" };
+  // Huddle's voice/MCP executor sends channel + runId (realtime-tools journeyCallContext). An EDS MCP
+  // (Claude/ChatGPT) create is recorded as mcp, not as a chat with Iris; a voice run id is the call session.
+  const channel = str(c.channel, 16);
+  const runId = str(c.runId, ID_MAX);
+  const out: TaskOriginHint = { via: channel === "mcp" ? "mcp" : "huddle" };
+  if (runId && channel === "mcp") out.ref = `eds-mcp:${runId}`;
+  if (runId && channel === "voice") out.call_session_id = runId;
   const agent = str(c.agentId, ID_MAX);
   const huddle = str(c.huddleId, ID_MAX);
   const turn = str(c.turnId, ID_MAX);

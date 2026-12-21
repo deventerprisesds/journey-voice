@@ -27,3 +27,4 @@ dist-ssr
 # Swept in by a `git add -A` on 2026-09-13; caught before `main` moved.
 *.tsbuildinfo
 .claude/worktrees/
+supabase/.temp/
