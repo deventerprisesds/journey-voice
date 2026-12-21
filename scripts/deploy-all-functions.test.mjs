@@ -97,7 +97,7 @@ console.log('deploy-all-functions (mode=all):');
 // The scenario from the brief: no exclusion, and the stub rejects mcp exactly as Supabase does.
 const f = run({ functionsDir: fx, fail: 'mcp', exclude: '' });
 check('A1 each function is deployed by its OWN call (one slug per `functions deploy`)',
-  f.calls.length === FNS.length && f.calls.every((c, i) => c === `functions deploy ${FNS[i]} --project-ref wwxgajrtmslzklnyplah --yes`),
+  f.calls.length === FNS.length && f.calls.every((c, i) => c === `functions deploy ${FNS[i]} --project-ref wwxgajrtmslzklnyplah --yes${FNS[i] === 'mcp' ? ' --use-api' : ''}`),
   JSON.stringify(f.calls));
 check('A2 a failure does not stop the functions after it (nightly, zeta still deployed after mcp failed)',
   f.deployedSlugs.includes('nightly') && f.deployedSlugs.includes('zeta')
@@ -114,13 +114,16 @@ check('A6 all succeed -> exit 0 and every function counted as deployed',
 check('A7 _shared, dot-dirs and folders without index.ts are never deployed',
   !ok.deployedSlugs.some((s) => ['_shared', '.hidden', 'no-entry'].includes(s)), JSON.stringify(ok.calls));
 
-// The step's REAL default exclusion (DEPLOY_ALL_EXCLUDE unset, as on GitHub).
-const ex = run({ functionsDir: fx, fail: 'mcp' });
-check('A8 by default mcp is excluded: never attempted, step still green',
-  ex.code === 0 && !ex.deployedSlugs.includes('mcp') && ex.deployedSlugs.length === FNS.length - 1,
+// The step's REAL defaults (DEPLOY_ALL_EXCLUDE / DEPLOY_SERVER_BUNDLE unset, as on GitHub).
+// mcp's local bundle 413s, so it must be deployed with --use-api (server-side bundle), never skipped.
+delete process.env.DEPLOY_SERVER_BUNDLE;
+const ex = run({ functionsDir: fx });
+const mcpCall = ex.calls.find((c) => c.split(' ')[2] === 'mcp') || '';
+check('A8 by default mcp IS deployed, with --use-api (server-side bundle), and nothing is excluded',
+  ex.code === 0 && / --use-api(\s|$)/.test(mcpCall) && ex.deployedSlugs.length === FNS.length && !/SKIPPED/.test(ex.out),
   `exit ${ex.code} ${JSON.stringify(ex.calls)}`);
-check('A9 the exclusion is printed with its reason, never silent',
-  /SKIPPED mcp \(excluded from all-mode\): [^\n]*413/.test(ex.out) && /\|\s*mcp\s*\|\s*excluded\s*\|/.test(ex.out), ex.out);
+check('A9 only the server-bundle function gets --use-api; every other function deploys the normal way',
+  ex.calls.filter((c) => c.includes('--use-api')).length === 1, JSON.stringify(ex.calls));
 
 // Against the repo's REAL supabase/functions: the same set the CLI's bulk deploy would glob.
 const realDir = join(REPO, 'supabase/functions');
@@ -128,10 +131,18 @@ const expected = readdirSync(realDir, { withFileTypes: true })
   .filter((d) => d.isDirectory() && /^[A-Za-z][A-Za-z0-9_-]*$/.test(d.name) && existsSync(join(realDir, d.name, 'index.ts')))
   .map((d) => d.name).sort();
 const real = run({ functionsDir: realDir });
-check('A10 on the real tree every function folder except mcp is deployed, one call each',
-  real.code === 0 && expected.length > 10
-    && JSON.stringify(real.deployedSlugs) === JSON.stringify(expected.filter((s) => s !== 'mcp')),
-  `exit ${real.code} expected ${expected.length - 1}, got ${real.deployedSlugs.length}`);
+check('A10 on the real tree EVERY function folder is deployed, mcp included, one call each',
+  real.code === 0 && expected.length > 10 && expected.includes('mcp')
+    && JSON.stringify(real.deployedSlugs) === JSON.stringify(expected),
+  `exit ${real.code} expected ${expected.length}, got ${real.deployedSlugs.length}`);
+
+// The single and changed-list steps must bundle mcp server-side too, or a push touching only mcp 413s.
+check('A12 the single-function and changed-list steps also deploy mcp with --use-api',
+  ['Deploy single function', 'Deploy changed functions'].every((n) => {
+    const blk = stepRunBlock(n);
+    return /--use-api/.test(blk) && /" mcp "/.test(blk);
+  }),
+  'missing --use-api for mcp in a by-name step');
 
 const none = run({ functionsDir: empty, exclude: '' });
 check('A11 finding zero functions is a failure, not a silent green', none.code !== 0 && none.calls.length === 0,
