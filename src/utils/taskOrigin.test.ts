@@ -176,3 +176,21 @@ describe('sweep: no task writer is left unlabelled', () => {
     assert.equal((t.match(/\n\s+origin\??: Json \| null\n\s+pushed_count/g) ?? []).length, 3);
   });
 });
+
+// quick_create_task advertised priority/category/duration and dropped all three (measured 2026-12-21
+// through EDS MCP: LOW asked, MEDIUM stored). The caller's recognized values must reach the insert.
+describe('quick_create_task honours the caller\'s priority, category and duration', () => {
+  const et = read('supabase/functions/execute-tool/index.ts');
+  const qc = et.slice(et.indexOf('async function quickCreateTask'), et.indexOf('// HTTP SERVER'));
+  it('quickCreateTask passes recognized values as overrides', () => {
+    assert.match(qc, /const p = recognizePriority\(args\.priority\);\n\s+if \(p\) overrides\.priority = p;/);
+    assert.match(qc, /const c = recognizeCategory\(args\.category\);\n\s+if \(c\) overrides\.category = c;/);
+    assert.match(qc, /overrides\.estimate_minutes = Math\.round\(d\)/);
+    assert.match(qc, /auto_schedule: auto,\n\s+overrides,\n/);
+  });
+  it('parseAndCreateTasks puts the overrides on the insert ahead of the parser\'s values', () => {
+    assert.match(et, /priority: args\.overrides\?\.priority \?\? normalizePriority\(task\.priority\),/);
+    assert.match(et, /category: args\.overrides\?\.category \?\? normalizeCategory\(task\.category\),/);
+    assert.match(et, /estimate_minutes: args\.overrides\?\.estimate_minutes \|\| task\.estimate_minutes/);
+  });
+});
