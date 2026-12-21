@@ -1921,7 +1921,7 @@ async function parseAndCreateTasks(
       
       // Calculate end_time from start_time + estimate if missing
       if (normalizedStartTime && !normalizedEndTime) {
-        const durationMinutes = task.estimate_minutes || task.estimatedDuration || 60;
+        const durationMinutes = args.overrides?.estimate_minutes || task.estimate_minutes || task.estimatedDuration || 60;
         const endDate = new Date(new Date(normalizedStartTime).getTime() + durationMinutes * 60000);
         normalizedEndTime = endDate.toISOString();
         console.log(`[PARSE_AND_CREATE] Calculated end_time for "${task.title}": ${normalizedEndTime} (${durationMinutes} min)`);
@@ -1934,14 +1934,15 @@ async function parseAndCreateTasks(
         description: task.description || null,
         // The parser model has returned a STATUS word here ("BACKLOG", 2026-11-19), which the task_priority
         // enum refuses -- so every task in the request failed. A stray value falls back to MEDIUM.
-        priority: normalizePriority(task.priority),
-        category: normalizeCategory(task.category),
+        // args.overrides: values the caller set explicitly (quick_create_task); they beat the parser's.
+        priority: args.overrides?.priority ?? normalizePriority(task.priority),
+        category: args.overrides?.category ?? normalizeCategory(task.category),
         status: task.status || args.default_status || ((normalizedStartTime || normalizedDueDate) ? 'UP_NEXT' : 'BACKLOG'),
         is_priority: isPriority,
         due_date: normalizedDueDate,
         start_time: normalizedStartTime,
         end_time: normalizedEndTime,
-        estimate_minutes: task.estimate_minutes || task.estimatedDuration || 60,
+        estimate_minutes: args.overrides?.estimate_minutes || task.estimate_minutes || task.estimatedDuration || 60,
         is_scheduled: !!(normalizedStartTime && normalizedEndTime),
         board_id: board.id,
         user_id: userId,
@@ -3377,11 +3378,22 @@ async function quickCreateTask(supabase: any, userId: string, args: any, timezon
   const text = args.title;
   const targetDate = args.date;
   const auto = args.auto_schedule !== false;
-  // Inject duration/category/priority hints by prefixing — ai-task-parser respects these
+  // The caller's OWN priority/category/duration win over the parser's guesses. Until 2026-12-21 this
+  // comment claimed they were "injected by prefixing"; nothing was, so every quick_create_task (Huddle
+  // agents, Iris, EDS MCP from Claude) got whatever priority/category the model picked -- measured live:
+  // priority LOW asked, MEDIUM stored. Only RECOGNIZED values override; anything else leaves the parser's.
+  const overrides: { priority?: string; category?: string; estimate_minutes?: number } = {};
+  const p = recognizePriority(args.priority);
+  if (p) overrides.priority = p;
+  const c = recognizeCategory(args.category);
+  if (c) overrides.category = c;
+  const d = Number(args.duration_minutes);
+  if (Number.isFinite(d) && d >= 5 && d <= 24 * 60) overrides.estimate_minutes = Math.round(d);
   return parseAndCreateTasks(supabase, userId, {
     text,
     target_date: targetDate,
     auto_schedule: auto,
+    overrides,
   } as any, timezone, origin);
 }
 
