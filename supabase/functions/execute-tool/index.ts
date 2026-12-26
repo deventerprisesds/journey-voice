@@ -4,6 +4,7 @@ import { normalizeDueDate, normalizeDateTime, getTodayInTimezone, formatInTimezo
 import { activityBusySlots, resolveActivities, normalizeActivity, matchActivity, planPush, toMinutes, minutesToHHMM, parseClockTime, type PushItem } from "../_shared/activities.ts";
 import { getToolDefinitions } from "../_shared/tool-definitions.ts";
 import { pickRawDueDate } from "../_shared/due-date-pick.ts";
+import { isVerbatim, verbatimTasks } from "../_shared/verbatim-task.ts";
 import { CATEGORY_KEYS, normalizeCategory, recognizeCategory } from "../_shared/categories.ts";
 import { normalizePriority, recognizePriority } from "../_shared/task-priority.ts";
 import { getTopicGroupsManual, WINDOW_RANGES, CATEGORY_WINDOW_MAPPING } from "../_shared/call-context-builder.ts";
@@ -1789,7 +1790,7 @@ function getEndOfSundayISO(tz: string): string {
 async function parseAndCreateTasks(
   supabase: any,
   userId: string,
-  args: { text: string; target_date?: string; auto_schedule?: boolean; source_topic_id?: string },
+  args: { text: string; target_date?: string; auto_schedule?: boolean; source_topic_id?: string; verbatim?: boolean; description?: string },
   timezone?: string,
   /** Where this create came from (task-origin.ts). Absent = this function stamps its own minimal one, so
    *  no task written here is ever without an origin. */
@@ -1840,43 +1841,51 @@ async function parseAndCreateTasks(
     
     console.log(`[PARSE_AND_CREATE] Resolved target_date: ${targetDate || 'none'}`);
 
-    // 3. Get existing tasks for scheduling context
-    const { data: existingTasks } = await supabase
-      .from('tasks')
-      .select('*')
-      .eq('user_id', userId)
-      .eq('board_id', board.id);
+    // 3-4. VERBATIM (caller decided the exact task; _shared/verbatim-task.ts): exactly one task with the
+    // caller's own title and NO ai-task-parser call. Every later step (dedup, dates, overrides, origin,
+    // scheduling, response) is the same code as the parser path. Anything but `verbatim: true` -> parser, as before.
+    let tasks: any[];
+    if (isVerbatim(args)) {
+      tasks = verbatimTasks(args.text, (args as any).description);
+      console.log(`[PARSE_AND_CREATE] Verbatim: ${tasks.length} task(s), parser skipped`);
+    } else {
+      // 3. Get existing tasks for scheduling context
+      const { data: existingTasks } = await supabase
+        .from('tasks')
+        .select('*')
+        .eq('user_id', userId)
+        .eq('board_id', board.id);
 
-    // 4. Call ai-task-parser edge function
-    console.log('[PARSE_AND_CREATE] Calling ai-task-parser...');
-    const parserResponse = await fetch(
-      `${SUPABASE_URL}/functions/v1/ai-task-parser`,
-      {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          text: args.text,
-          mode: 'multiple',
-          timezone: tz,
-          userId,
-          boardId: board.id,
-          existingTasks: existingTasks || [],
-          targetDate: targetDate ? `${targetDate}T12:00:00` : undefined
-        })
+      // 4. Call ai-task-parser edge function
+      console.log('[PARSE_AND_CREATE] Calling ai-task-parser...');
+      const parserResponse = await fetch(
+        `${SUPABASE_URL}/functions/v1/ai-task-parser`,
+        {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${SUPABASE_SERVICE_KEY}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            text: args.text,
+            mode: 'multiple',
+            timezone: tz,
+            userId,
+            boardId: board.id,
+            existingTasks: existingTasks || [],
+            targetDate: targetDate ? `${targetDate}T12:00:00` : undefined
+          })
+        }
+      );
+
+      if (!parserResponse.ok) {
+        const errorText = await parserResponse.text();
+        console.error('[PARSE_AND_CREATE] Parser error:', parserResponse.status, errorText);
+        return { success: false, error: `Failed to parse tasks: ${parserResponse.status}` };
       }
-    );
-
-    if (!parserResponse.ok) {
-      const errorText = await parserResponse.text();
-      console.error('[PARSE_AND_CREATE] Parser error:', parserResponse.status, errorText);
-      return { success: false, error: `Failed to parse tasks: ${parserResponse.status}` };
+      const parsed = await parserResponse.json();
+      tasks = parsed.tasks || [];
     }
-
-    const parsed = await parserResponse.json();
-    const tasks = parsed.tasks || [];
 
     console.log(`[PARSE_AND_CREATE] Parsed ${tasks.length} tasks:`, tasks.map((t: any) => t.title));
 
@@ -1955,14 +1964,14 @@ async function parseAndCreateTasks(
       if (dedupOutcome && !dedupOutcome.create) {
         const d = dedupOutcome.decision;
         dedupSkippedCount++;
-        dedupPreview.push({ title: task.title, action: 'skipped', matched: d.matchedTitle, method: d.method, similarity: d.similarity });
+        dedupPreview.push({ title: task.title, action: 'skipped', matched: d.matchedTitle, method: d.method, similarity: d.similarity, matchedTaskId: d.matchedTaskId ?? null });
         console.log(`[PARSE_AND_CREATE] Skipped duplicate "${task.title}" (~ "${d.matchedTitle}", ${d.method})`);
         dedupEntries.push({ action: 'skipped', candidate: taskData, matched_task_id: d.matchedTaskId, matched_title: d.matchedTitle, method: d.method, similarity: d.similarity });
         continue; // do NOT insert
       }
       if (dedupOutcome && dedupOutcome.extraTags.length) {
         (taskData as any).tags = Array.from(new Set([...((taskData as any).tags || []), ...dedupOutcome.extraTags]));
-        dedupPreview.push({ title: task.title, action: 'flagged', matched: dedupOutcome.decision.matchedTitle, method: dedupOutcome.decision.method, similarity: dedupOutcome.decision.similarity });
+        dedupPreview.push({ title: task.title, action: 'flagged', matched: dedupOutcome.decision.matchedTitle, method: dedupOutcome.decision.method, similarity: dedupOutcome.decision.similarity, matchedTaskId: dedupOutcome.decision.matchedTaskId ?? null });
       }
 
       const { data, error } = await supabase
@@ -3389,11 +3398,14 @@ async function quickCreateTask(supabase: any, userId: string, args: any, timezon
   if (c) overrides.category = c;
   const d = Number(args.duration_minutes);
   if (Number.isFinite(d) && d >= 5 && d <= 24 * 60) overrides.estimate_minutes = Math.round(d);
+  // Verbatim (owner-approved 2026-12-26): forwarded ONLY when the caller sent the JSON boolean true, with its
+  // description. Absent -> the exact argument object as before, so every other caller is unchanged.
   return parseAndCreateTasks(supabase, userId, {
     text,
     target_date: targetDate,
     auto_schedule: auto,
     overrides,
+    ...(isVerbatim(args) ? { verbatim: true, description: typeof args.description === 'string' ? args.description : undefined } : {}),
   } as any, timezone, origin);
 }
 
